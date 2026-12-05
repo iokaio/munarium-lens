@@ -1,0 +1,48 @@
+{
+  "format": "munarium-lens-manifest/0",
+  "stage": "reranking",
+  "backend": "cross-encoder",
+  "served_model": "mxbai-rerank-xsmall-v1-f32",
+  "precision": "f32",
+  "upstream": {
+    "repository": "mixedbread-ai/mxbai-rerank-xsmall-v1",
+    "revision": "b5c6e9da73abc3711f593f705371cdbe9e0fe422"
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 968,
+      "sha256": "470a53befc79da411cc04e466770d9f219f3c14adb276bfa0a58df28774ceade"
+    },
+    {
+      "path": "tokenizer.json",
+      "size": 8649139,
+      "sha256": "305674b4d785287feecfb5f73f24aa75e9b57c87c579cfe24fbd207987d4b4c4"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 141685186,
+      "sha256": "a29bc212faf59c136ad0fd5712ecd2346e7b32c44a25b690625bc9ecebb14b8f"
+    },
+    {
+      "path": "LICENSE",
+      "size": 10762,
+      "sha256": "4b0dfefcb74f1e50a8df72a9f2bf0088753f8568bc479387292469b4948705d4"
+    },
+    {
+      "path": "README.md",
+      "size": 49546,
+      "sha256": "7d0553b55a91f07a820125a5f4ec547489e50493fa2d2d6624fcc0f5725d1c7f"
+    },
+    {
+      "path": "special_tokens_map.json",
+      "size": 970,
+      "sha256": "b2f1b2f15f29a6b6d9d6ea4eca1675d2c231a71477f151d48f79cc83a625ba21"
+    },
+    {
+      "path": "tokenizer_config.json",
+      "size": 1447,
+      "sha256": "aafc9f36a056307bf0cbfcbd42fe00d9df89083d23db6114466c8bfaedb09ce5"
+    }
+  ]
+}

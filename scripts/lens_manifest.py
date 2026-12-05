@@ -11,6 +11,13 @@ Example:
         --served-model qwen3-embedding-0.6b-f32-1024d \\
         --repository Qwen/Qwen3-Embedding-0.6B \\
         --revision 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3 /srv/lens/embedding
+
+A cross-encoder reranker (the opt-in `cross-encoder` backend):
+    python scripts/lens_manifest.py --stage reranking --backend cross-encoder \\
+        --served-model mxbai-rerank-xsmall-v1-f32 \\
+        --repository mixedbread-ai/mxbai-rerank-xsmall-v1 \\
+        --revision b5c6e9da73abc3711f593f705371cdbe9e0fe422 \\
+        --extra LICENSE /srv/lens/reranking
 """
 
 import argparse
@@ -21,6 +28,7 @@ from pathlib import Path
 FORMAT = "munarium-lens-manifest/0"
 REQUIRED = ["config.json", "tokenizer.json", "model.safetensors"]
 DIMENSIONS = {"embedding": 1024, "reranking": None}
+BACKENDS = ["qwen3", "cross-encoder"]
 
 
 def digest(path):
@@ -35,12 +43,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--stage", choices=sorted(DIMENSIONS), required=True)
+    parser.add_argument("--backend", choices=BACKENDS, default="qwen3",
+                        help="backend that loads the directory (default: qwen3)")
     parser.add_argument("--served-model", required=True)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--extra", action="append", default=[],
                         help="another relative file to verify, such as LICENSE")
     args = parser.parse_args()
+    if args.backend == "cross-encoder" and args.stage != "reranking":
+        parser.error("the cross-encoder backend serves only the reranking stage")
 
     files = []
     for name in REQUIRED + args.extra:
@@ -51,7 +63,7 @@ def main():
     manifest = {
         "format": FORMAT,
         "stage": args.stage,
-        "backend": "qwen3",
+        "backend": args.backend,
         "served_model": args.served_model,
         "precision": "f32",
     }
