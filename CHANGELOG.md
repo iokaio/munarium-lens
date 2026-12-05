@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Pin Rust 1.100.1 for local builds and the Docker builder, including the
+  builder image digest sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915.
+- Update transitive pin-project-lite from 0.2.17 to 0.2.19 because 0.2.17
+  was yanked.
+
 - Publish the first model bundles (20 November 2026):
   `qwen3-embedding-0.6b-f32-1024d` (manifest SHA-256
   `1606785dd4138863591094eeff51e165384c1933981400eebb2085cb58f34b95`) and

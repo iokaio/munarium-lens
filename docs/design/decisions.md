@@ -2,7 +2,7 @@
 
 | Decision | Status | Owner and closure |
 |---|---|---|
-| CPU scaffold | Implemented with Rust 1.98.1, Axum and Tokio, loopback only | Lens maintainers retain the lockfile and verify the no-weights CPU suite. Tokio is pinned at 1.53.3 for RUSTSEC-2026-0386. |
+| CPU scaffold | Implemented with Rust 1.100.1, Axum and Tokio, loopback only | Lens maintainers retain the lockfile and verify the no-weights CPU suite. Tokio is pinned at 1.53.3 for RUSTSEC-2026-0386. |
 | LENS-1 serving | Reference and opt-in Candle CPU backends implemented | The [implemented profile](endpoint-profile.md#lens-1-implemented-profile-clarifications-proposed) passed the real Server discovery, embedding and reranking probes locally. The hub export and exact image qualification remain open. |
 | Production HTTP profile | Proposed; export pending | Server retrieval, Lens and hub owners publish IR-0/IR-1 types, error precedence and golden fixtures and prove consumer parity. |
 | Model runtime | **Accepted 20 November 2026:** Candle, first on CPU behind the opt-in `qwen3` feature ([comparison](model-runtime.md)). The maintainer noted "we can alter that later if needed". | The Lens runtime owner records parity with the publisher's reference values and indicative CPU latency. LENS-2 measures it on approved hardware; a missed latency gate reopens the decision. |

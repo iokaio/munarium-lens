@@ -9,7 +9,8 @@ Cargo resolves the dependencies listed in [Cargo.lock](Cargo.lock). The
 direct dependencies are Axum (MIT), Serde (MIT OR Apache-2.0), subtle
 (BSD-3-Clause) and Tokio (MIT).
 The tests also use serde_json (MIT OR Apache-2.0), which Axum already
-brings into the graph. Upstream crate notices apply to downloaded sources.
+brings into the graph. The transitive pin-project-lite crate is MIT OR Apache-2.0.
+Upstream crate notices apply to downloaded sources.
 The repository ships synthetic fixtures and no dependency source archive or
 model assets. The deterministic reference backend is original code and uses
 no model, tokenizer or dataset.
@@ -39,7 +40,7 @@ model bundles from the Munarium distribution locations at run time; the
 bundles keep their upstream licenses and are not part of the binary or
 image.
 
-The [Dockerfile](Dockerfile) builds on the digest-pinned `rust:1.98.1-alpine`
+The [Dockerfile](Dockerfile) builds on the digest-pinned `rust:1.100.1-alpine`
 image and copies the static binary into the digest-pinned
 `gcr.io/distroless/static-debian12:nonroot` image. That runtime base carries
 its own Debian package notices. The default reference image adds no model

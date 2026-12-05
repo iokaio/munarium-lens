@@ -26,10 +26,10 @@
 # The build fetches the locked crates. Both base images are pinned by digest.
 # Update a digest deliberately and record it in the changelog.
 
-FROM rust:1.98.1-alpine@sha256:7cc1c22d77d9432f7fe012a70e6d3e555af54c2a6832700ed7d553f1769ae89f AS builder
+FROM rust:1.100.1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 AS builder
 # Use the toolchain already in the base image instead of rust-toolchain.toml,
 # which would also download the contributor lint components.
-ENV RUSTUP_TOOLCHAIN=1.98.1
+ENV RUSTUP_TOOLCHAIN=1.100.1
 RUN apk add --no-cache musl-dev
 # Empty or `qwen3,fetch`. Nothing else is accepted.
 ARG LENS_FEATURES=""
