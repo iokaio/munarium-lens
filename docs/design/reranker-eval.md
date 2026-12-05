@@ -205,6 +205,14 @@ and ARM64 qualification remains separate.
 The same 70-query `chunk` fixture and BM25 candidates, scored by the Python
 ONNX Runtime FP16 probe using the evaluation harness's candidate and metric
 functions, gave nDCG@10 **0.9199 docs / 0.9752 code**. The earlier Candle
-FP32 row was 0.919 / 0.975. This is a runtime probe, not held-out quality
-qualification; Lens/tract results are recorded separately when its harness
-run completes.
+FP32 row was 0.919 / 0.975. This is a runtime probe, not held-out quality qualification.
+
+The Lens/tract FP16 `chunk` harness run used the same Server commit and BM25
+candidate lists, with four requests in flight. It returned nDCG@10 **0.91945
+docs / 0.97521 code**, versus the earlier Candle FP32 0.919 / 0.975. The
+corresponding MRR@10 was 0.92593 / 0.98529 and recall@10 was 0.98611 / 1.0.
+The 70-request run measured 58.83 / 74.43 s p50 / p95 per request, 2,942 /
+3,722 ms per candidate, 3.10 s to readiness and 921 MB peak RSS. These
+request timings include four-way concurrency and overlapping builds, and are
+not directly comparable to the earlier serial run. Inputs are authored,
+non-held-out pilot data; this is not production qualification.
