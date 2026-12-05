@@ -13,8 +13,7 @@ cargo build --locked --offline
 ```
 
 To check the feature graphs as well, repeat the clippy and test commands with
-`--features fetch`, `--features qwen3`, `--features qwen3,fetch`,
-`--features cross-encoder` and `--features cross-encoder,fetch`. The
+`--features fetch`. The
 fetcher's tests use a local in-process HTTP server on `127.0.0.1` and never
 contact Hugging Face or GitHub. With [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
 installed, `cargo deny check` and `cargo deny --all-features check` apply the
@@ -63,10 +62,10 @@ lists every refusal code and the order of checks.
 | `LENS_HOST`, `LENS_PORT` | `127.0.0.1`, `8787` | Listener address. A non-loopback host needs the service bearer or the development override. |
 | `LENS_SERVICE_BEARER_FILE` | unset | Path to the pool credential, 64 lowercase hexadecimal characters with an optional final newline. Protects inference, discovery and readiness. [Service authentication](../ops/serving.md#service-authentication) |
 | `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK` | `0` | `1` permits an unauthenticated non-loopback listener for an isolated container network. A configured service bearer still applies. |
-| `LENS_EMBEDDING_BACKEND`, `LENS_RERANKING_BACKEND` | `disabled` | `disabled` or `reference`; reranking also accepts `cross-encoder`, and `qwen3` is available with that feature. |
-| `LENS_EMBEDDING_ARTIFACTS`, `LENS_RERANKING_ARTIFACTS` | unset | Artifact directory of a `qwen3` stage. |
+| `LENS_EMBEDDING_BACKEND`, `LENS_RERANKING_BACKEND` | `disabled` | `disabled`, `reference`, or `gte`. |
+| `LENS_EMBEDDING_ARTIFACTS`, `LENS_RERANKING_ARTIFACTS` | unset | Artifact directory of a `gte` stage. |
 | `LENS_EMBEDDING_MANIFEST_SHA256`, `LENS_RERANKING_MANIFEST_SHA256` | unset | Expected SHA-256 of that directory's `lens-manifest.json`. |
-| `LENS_EMBEDDING_BUNDLE`, `LENS_RERANKING_BUNDLE` | unset | `fetch` builds: bundle fetched for a `qwen3` stage at startup. Replaces `LENS_*_ARTIFACTS`. |
+| `LENS_EMBEDDING_BUNDLE`, `LENS_RERANKING_BUNDLE` | unset | `fetch` builds: bundle fetched for a `gte` stage at startup. Replaces `LENS_*_ARTIFACTS`. |
 | `LENS_EMBEDDING_BUNDLE_REVISION`, `LENS_RERANKING_BUNDLE_REVISION` | unset | Pinned Hugging Face commit of that bundle, 40 lowercase hex characters. |
 | `LENS_MODEL_CACHE_DIR` | unset | Writable directory that fetched bundles go into, outside any Lens checkout. Required with a bundle. |
 | `LENS_MODEL_FETCH_TIMEOUT_SECS` | `3600` | Total time allowed to download one file, 1–86400. Only with a bundle. |
@@ -80,153 +79,74 @@ lists every refusal code and the order of checks.
 The defaults are placeholders for local checks, not measured capacity. An
 invalid value stops startup with a message naming the variable.
 
-## Qwen3 backend (optional feature)
+## gte models
 
-The `qwen3` feature adds Qwen3-Embedding-0.6B and Qwen3-Reranker-0.6B on
-Candle, CPU only. It is off by default and is not qualified; see the
-[backend design](../design/qwen3-backend.md). A `qwen3` build alone never
-downloads anything. Adding the `fetch` feature lets Lens download a
-published, pinned bundle from the fixed Munarium locations (see
-[Fetching a published bundle](#fetching-a-published-bundle)); the steps here
-use the publisher's files instead. Obtain the publisher's `config.json`, `tokenizer.json` and
-`model.safetensors` for each model at the pinned revisions yourself, into a
-directory outside the repository or under the ignored `models/`. Check their
-SHA-256 values against the publisher's, then write a manifest for each and
-note the printed digest:
+Set `LENS_EMBEDDING_BACKEND=gte` and `LENS_RERANKING_BACKEND=gte` and
+provide verified directories and manifest digests for each stage. The
+[manifests](../design/gte-manifests) name `gte-modernbert-base-f16` and
+`gte-reranker-modernbert-base-f16`; their SHA-256 values and full upstream
+revisions are in the [runtime page](../design/model-runtime.md#model-pair-candidates).
+No instructions are added; Server must send plain query and passage text.
+The embedder uses CLS pooling followed by L2 normalization. The reranker
+returns its raw logit, with higher scores indicating relevance.
 
-```sh
-python scripts/lens_manifest.py --stage embedding --served-model qwen3-embedding-0.6b-f32-1024d --repository Qwen/Qwen3-Embedding-0.6B --revision 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3 models/qwen3-embedding-0.6b
-python scripts/lens_manifest.py --stage reranking --served-model qwen3-reranker-0.6b-f32 --repository Qwen/Qwen3-Reranker-0.6B --revision e61197ed45024b0ed8a2d74b80b4d909f1255473 models/qwen3-reranker-0.6b
-cargo build --locked --release --features qwen3
-LENS_EMBEDDING_BACKEND=qwen3 LENS_EMBEDDING_ARTIFACTS=models/qwen3-embedding-0.6b LENS_EMBEDDING_MANIFEST_SHA256=<digest> \
-LENS_RERANKING_BACKEND=qwen3 LENS_RERANKING_ARTIFACTS=models/qwen3-reranker-0.6b LENS_RERANKING_MANIFEST_SHA256=<digest> \
-  target/release/munarium-lens
-```
+Both configs permit 8,192 positions. `LENS_MAX_INPUT_TOKENS` defaults to 512,
+and a value above the model's limit prevents loading. Embedding input over
+that limit is refused. Rerank pairs are truncated at the configured limit
+(including special tokens), dropping the right tail of the longer side first;
+admission and usage count the resulting tokens. Batches retain the existing
+item, body and total-token limits.
 
-Loading takes about a minute and needs about 6 GiB of memory for both
-stages. Readiness then reports `"backend":"qwen3"`, `"retrieval_model":true`
-and each manifest digest. Lens applies no instruction, so send the query
-prefixes Server would apply, for example the JSON rerank `query`
-`"<Instruct>: Given a web search query, retrieve relevant passages that answer the query\n<Query>: What grows in an orchard?"`.
-The [backend design](../design/qwen3-backend.md) explains which parts of the
-reranker prompt are Lens's template and which are Server's instruction.
-A wrong digest, a changed file or an unsafe path leaves the stage `failed`
-and logs one category such as `manifest_digest_mismatch`.
+## Fetching and offline use
 
-The opt-in test compares both models with their model cards:
+The optional `fetch` feature can populate an operator-owned cache. Example:
 
 ```sh
-LENS_QWEN3_TEST_DIR=models cargo test --release --features qwen3 -- --ignored --nocapture
+cargo build --locked --release --features fetch
+munarium-lens fetch --bundle gte-reranker-modernbert-base-f16 \
+  --revision f7481e6055501a30fb19d090657df9ec1f79ab2c \
+  --manifest-sha256 b99837360a1857814bb5814983cd1d8e22452707a3be50fad6d8a75d67387229 \
+  --cache-dir /srv/lens-cache
 ```
 
-## ModernBERT reranker
+For the embedder use `gte-modernbert-base-f16`, revision
+`e7f32e3c00f91d699e8c43b53106206bcc72bb22`, and digest
+`fdb767e69de6b68aa43cc34d130432e7bca0120b19b16bcc64ec16c88470c5c9`.
+A `fetch` build can instead set the corresponding `LENS_*_BUNDLE`,
+`LENS_*_BUNDLE_REVISION`, manifest digest and `LENS_MODEL_CACHE_DIR` for
+startup fetching. With no bundle setting no outbound request occurs. The
+fetcher uses HTTPS, fixed sources and allowlisted redirects; proxy settings
+change the route, not the target. Store weights outside the checkout.
 
-The default build includes `cross-encoder`, a CPU FP32 reranking backend.
-Set `LENS_RERANKING_BACKEND=cross-encoder` and point
-`LENS_RERANKING_ARTIFACTS` and `LENS_RERANKING_MANIFEST_SHA256` at a verified
-operator bundle. The pinned [manifest](../design/reranker-eval-manifests/gte-reranker-modernbert-base-f32.lens-manifest.json)
-names `gte-reranker-modernbert-base-f32` and upstream revision
-`f7481e6055501a30fb19d090657df9ec1f79ab2c`. The opt-in `fetch` feature can
-fetch that exact pin using the manifest digest. Server must omit the rerank
-instruction and send a plain query.
-
-The model config specifies 8,192 positions. The default
-`LENS_MAX_INPUT_TOKENS` is 512, including pair special tokens; select a
-value no greater than the model limit. Pairs exceeding the configured limit
-are truncated from the right of the longer side first, before admission and
-usage accounting. The score is the raw single-label logit, monotone with
-relevance, not a probability. DeBERTa-v2 remains experimental. The Qwen3
-reranker remains available through `qwen3`.
-
-The ignored real-weight test uses the publisher files under
-`LENS_CROSS_ENCODER_TEST_DIR/gte-reranker-modernbert-base`.
-
-## Fetching a published bundle
-
-Once the maintainer has published a bundle, a build with the `fetch` feature
-can download it from `huggingface.co/iokaio/munarium-lens-models`, falling
-back to the `models/<bundle>` GitHub release. Neither location nor the order
-can be changed. Take the commit and manifest digest from the
-[model runtime decision](../design/model-runtime.md) or the release notes,
-and use a cache directory outside the checkout; Lens refuses one inside a
-Lens source tree.
+For the gte pins, Lens verifies its embedded manifest against the supplied
+digest before fetching only listed files from the fixed upstream repository.
+It follows HTTPS redirects only to `huggingface.co` and subdomains of
+`cdn.hf.co`. Other bundle pins use the fixed Munarium Hugging Face repository
+and GitHub release backup; their redirect hosts are `huggingface.co`,
+`cdn.hf.co` subdomains, `github.com` and `release-assets.githubusercontent.com`.
+The default timeout is 3,600 seconds per file. Downloads use temporary files,
+check size and SHA-256 before renaming, then verify the complete directory.
+An existing verified cache needs no connection. The standard `HTTPS_PROXY`
+and `NO_PROXY` settings control the transport route; proxy credentials are not
+logged. The importer, available with `fetch`, installs a predownloaded bundle
+without network access:
 
 ```sh
-cargo build --locked --release --features qwen3,fetch
-target/release/munarium-lens fetch --bundle qwen3-embedding-0.6b-f32-1024d \
-  --revision <40-char-commit> --manifest-sha256 <digest> --cache-dir ~/.cache/munarium-lens
+munarium-lens import /srv/downloaded-bundle /srv/lens-cache <manifest-sha256>
 ```
 
-The command prints the verified digest. Then either point
-`LENS_EMBEDDING_ARTIFACTS` at `~/.cache/munarium-lens/qwen3-embedding-0.6b-f32-1024d`
-or let Lens fetch at startup:
+The importer will not replace an invalid existing cache directory. Keep mounts
+read-only for serving when using `LENS_*_ARTIFACTS` and protect service
+credentials as described in the [serving guide](../ops/serving.md).
 
-```sh
-LENS_EMBEDDING_BACKEND=qwen3 LENS_EMBEDDING_BUNDLE=qwen3-embedding-0.6b-f32-1024d \
-LENS_EMBEDDING_BUNDLE_REVISION=<40-char-commit> LENS_EMBEDDING_MANIFEST_SHA256=<digest> \
-LENS_MODEL_CACHE_DIR=~/.cache/munarium-lens target/release/munarium-lens
-```
+Alternatively, download the upstream files at the pinned revisions into
+separate directories, copy the checked-in manifest to each directory as
+`lens-manifest.json`, and configure `LENS_*_ARTIFACTS` and its digest. Lens
+checks every listed file before loading. The ignored real-weight test uses
+`LENS_GTE_TEST_DIR` pointing at a directory containing `gte-embedding` and
+`gte-reranker` subdirectories with those manifests and files.
 
-A verified copy already in the cache loads without any connection. The
-[README](../../README.md#downloading) describes the URLs, redirect hosts,
-time limits and failure categories.
-
-## Reference container
-
-The [Dockerfile](../../Dockerfile) builds a static binary on a distroless base
-with the reference and cross-encoder backends. This example selects the reference backend. Publish the port on the host loopback
-interface and enable the container listener explicitly:
-
-```sh
-docker build -t munarium-lens-reference:local .
-docker run --rm -p 127.0.0.1:8787:8787 -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 -e LENS_EMBEDDING_BACKEND=reference -e LENS_RERANKING_BACKEND=reference munarium-lens-reference:local
-```
-
-Without those variables the container listens on its own loopback interface
-and reports no ready stage. `docker stop` sends SIGTERM and Lens finishes
-accepted requests before it exits.
-
-## Model container
-
-`--build-arg LENS_FEATURES=qwen3,fetch` builds the model image: the Candle
-backend and the fetcher, with no weights. Give it a writable volume at
-`/var/cache/lens`, which the image creates owned by its non-root user, and
-keep the root filesystem read-only:
-
-```sh
-docker build --build-arg LENS_FEATURES=qwen3,fetch -t munarium-lens-qwen3:local .
-docker volume create lens-models
-docker run --rm --read-only -p 127.0.0.1:8787:8787 -v lens-models:/var/cache/lens \
-  -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 \
-  -e LENS_MODEL_CACHE_DIR=/var/cache/lens \
-  -e LENS_EMBEDDING_BACKEND=qwen3 -e LENS_EMBEDDING_BUNDLE=qwen3-embedding-0.6b-f32-1024d \
-  -e LENS_EMBEDDING_BUNDLE_REVISION=<40-char-commit> -e LENS_EMBEDDING_MANIFEST_SHA256=<digest> \
-  munarium-lens-qwen3:local
-```
-
-The same image runs `fetch` as a one-off job, for example in a Kubernetes
-init container that fills a volume before the serving container starts:
-
-```sh
-docker run --rm --read-only -v lens-models:/var/cache/lens munarium-lens-qwen3:local \
-  fetch --bundle qwen3-embedding-0.6b-f32-1024d --revision <40-char-commit> \
-  --manifest-sha256 <digest> --cache-dir /var/cache/lens
-```
-
-On Kubernetes, mount an `emptyDir` (downloaded again on every new pod) or a
-persistent volume claim (kept across restarts) at `/var/cache/lens`, set
-`readOnlyRootFilesystem: true`, and allow egress on port 443 only to the hosts
-listed in the [README](../../README.md#downloading), directly or through an
-HTTP `CONNECT` egress proxy set with `HTTPS_PROXY` and `NO_PROXY` (see the
-README for the accepted forms). A first start downloads about 1.2 GB per stage before readiness, so
-use a startup probe with enough time. A failed fetch is retried only by
-restarting the container (the approved restart-only policy). The image trusts the Mozilla root
-certificates compiled into the binary (`webpki-roots`), not the base
-image's certificate store. The same image also serves bundles mounted
-read-only through `LENS_*_ARTIFACTS`; without bundle settings it makes no
-connection. These are the only two images: the build refuses
-`LENS_FEATURES=qwen3` alone and any other value.
-
-Run the contributor checks in [Contributing](../../CONTRIBUTING.md) before
-opening a pull request. See the [serving guide](../ops/serving.md) for
-the proposed production lifecycle.
+The Dockerfile's default image includes `gte`; `--build-arg LENS_FEATURES=fetch`
+adds the fetcher. No image contains weights. The default listener and stages
+remain disabled as described above; use the [service bearer](../ops/serving.md#service-authentication)
+when exposing the service beyond loopback.

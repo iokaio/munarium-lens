@@ -22,8 +22,7 @@ comparable within one response. The Server rerank instruction must be empty.
 | ms-marco-MiniLM-L6-v2 | `ms-marco-minilm-l6-v2-f32` | Bert (pooler + linear head added in Lens) | 512 | logit | `233902d25c440f23af6f7d6e94d2946bac0bee0a` |
 
 Manifest SHA-256 values: mxbai `db8b8975…15dbe`, gte `982524e3…c3072`,
-MiniLM `5bcf6b13…67eb`; the gte and mxbai manifests are in
-`docs/design/reranker-eval-manifests/`.
+MiniLM `5bcf6b13…67eb`; the historical manifests were retained at the evaluation branch commit.
 
 At evaluation time, pairs were truncated to the model's `max_position_embeddings`
 (`LongestFirst`), dropping the tail silently. `LENS_MAX_INPUT_TOKENS`
@@ -152,7 +151,9 @@ with `CUDA_COMPUTE_CAP=75`. The release build took about 4 minutes.
 - Op coverage for BERT, DeBERTa and ModernBERT on these runtimes, and ONNX
   export quality for DeBERTa/ModernBERT, is **unverified**.
 
-## Recommendation
+## Historical recommendation
+
+The following recommendation predates the 5 December ONNX decision.
 
 1. Keep Candle on CPU as the default. The three compact models are viable
    CPU rerankers at 20 candidates; mxbai and gte give the best documentation
@@ -171,3 +172,39 @@ with `CUDA_COMPUTE_CAP=75`. The release build took about 4 minutes.
 Held-out qualification; Server-retrieved candidates; Linux/WSL CI matrix (the
 local matrix ran on Windows); BF16 or FP16 CUDA success; cudnn and flash-attn;
 any WebGPU spike; paid APIs.
+
+## FP16 ONNX CPU-indicative pilot, 5 December 2026
+
+On a Windows Intel i7-10750H (6 cores, 12 threads), both publisher FP16
+exports loaded and ran on CPU with `tract-onnx` 0.23.10 and with Rust `ort`
+2.0.0-rc.12 using ONNX Runtime 1.32.0. The runtime comparison used a fixed
+15-token input, one warm-up and ten timed inferences per tract graph; p95 is
+the nearest-rank maximum. Loads are cold process starts, RSS is peak working
+set. These are exploratory measurements, not LENS-2 qualification.
+
+| Stage | Export | Load | p50 / p95 inference | Peak RSS |
+|---|---|---:|---:|---:|
+| Embedding | FP16 | 1.031 s | 93.0 / 106.8 ms | 608 MB |
+| Embedding | FP32 | 1.399 s | 73.8 / 80.8 ms | 1,204 MB |
+| Reranking | FP16 | 1.030 s | 101.8 / 115.9 ms | 610 MB |
+| Reranking | FP32 | 1.408 s | 70.6 / 94.7 ms | 1,209 MB |
+
+On the published quick-sort pair, tract FP16 returned 2.45508, within the
+0.02 absolute test tolerance of ONNX Runtime FP16's 2.46121; ONNX Runtime
+FP32 returned 2.46096. For the synthetic embedding, the normalized CLS
+components in the test agree with ONNX Runtime within 0.001. The optimized tract graphs exposed 1,432 FP16 and one FP32 output facts for
+the embedding model, and 1,450 FP16 and one FP32 for the reranker; kernel
+internal precision is implementation-dependent. ONNX Runtime's optimized
+reranker graph had 192 casts to FP32 and 49 to FP16, consistent with CPU
+upcasting around operations;
+its [documentation](https://onnxruntime.ai/docs/performance/model-optimizations/float16.html)
+notes the CPU FP16 operator limitation. The two ONNX graphs ran without an
+unsupported-operator error in each runtime on this Windows CPU; Linux x86_64
+and ARM64 qualification remains separate.
+
+The same 70-query `chunk` fixture and BM25 candidates, scored by the Python
+ONNX Runtime FP16 probe using the evaluation harness's candidate and metric
+functions, gave nDCG@10 **0.9199 docs / 0.9752 code**. The earlier Candle
+FP32 row was 0.919 / 0.975. This is a runtime probe, not held-out quality
+qualification; Lens/tract results are recorded separately when its harness
+run completes.
