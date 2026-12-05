@@ -13,10 +13,11 @@ Wait for `signed-off`, `lens-cpu`, and `private material, licences and notices`
 to succeed on that exact commit. The gate lists these checks in
 `scripts/release_plan.py`; update that list whenever required checks change.
 The DCO workflow checks commits pushed to
-`main`, so a release commit must carry a sign-off. Create an annotated tag
-`vX.Y.Z` pointing at that commit under the tag ruleset. The version must match
-`Cargo.toml`. The maintainer must configure the `release` environment to permit
-only `main`, require a reviewer, and disallow administrator bypass. The
+`main`, so a release commit must carry a sign-off. The version must match
+`Cargo.toml`. Rehearsals do not require a tag. Before publishing, create an
+annotated tag `vX.Y.Z` pointing at the dispatch commit under the tag ruleset.
+The maintainer must configure the `release` environment to permit only `main`,
+require a reviewer, and disallow administrator bypass. The
 workflow uses its own GitHub token for GHCR; it needs no stored registry
 secret. GHCR may create a new package as private. Make the package public after the
 first push, then rerun failed pulled-image jobs if they started before that
@@ -30,7 +31,7 @@ change.
    and scans both images. The evidence artifact identifies the commit, index
    digest and checks. No release environment is entered in a rehearsal.
 2. Inspect the run, scan results and evidence. Correct any failures and repeat
-   against the new tagged commit. The CI gate, image assembly and scanner must
+   against the new commit. The CI gate, image assembly and scanner must
    all succeed before publication.
 3. Confirm that the GHCR version tag is unused. For an authorized nonzero
    version, dispatch the same workflow from `main`

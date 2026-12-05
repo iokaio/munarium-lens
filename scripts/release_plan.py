@@ -20,7 +20,9 @@ def validate(version, publish, ref, sha, checked_version, tag_type, tag_commit, 
         raise ValueError("publishing requires a nonzero version")
     if ref != "refs/heads/main" or not SHA.fullmatch(sha):
         raise ValueError("dispatch must use main")
-    if tag_type != "tag" or tag_commit != sha or not ancestor:
+    if not ancestor:
+        raise ValueError("dispatched commit must be on main")
+    if publish == "true" and (tag_type != "tag" or tag_commit != sha):
         raise ValueError("annotated version tag must identify the dispatched main commit")
     latest = {}
     for page in pages:
@@ -46,9 +48,11 @@ def main():
         raise ValueError("invalid version or commit")
     with open("Cargo.toml", "rb") as source:
         checked = tomllib.load(source)["package"]["version"]
-    tag = "refs/tags/v" + version
-    tag_type = command("git", "cat-file", "-t", tag)
-    tag_commit = command("git", "rev-parse", tag + "^{commit}")
+    tag_type = tag_commit = None
+    if publish == "true":
+        tag = "refs/tags/v" + version
+        tag_type = command("git", "cat-file", "-t", tag)
+        tag_commit = command("git", "rev-parse", tag + "^{commit}")
     ancestor = subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"], check=False).returncode == 0
     pages = []
     page = 1
