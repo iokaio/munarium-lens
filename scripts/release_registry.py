@@ -67,10 +67,18 @@ def check(registry, version, revision, publish, digest=None, variant='cpu'):
     tags = registry.tags()
     current = tuple(map(int, version.split('.')))
     suffix = '-cuda' if variant == 'cuda' else ''
+    stable = []
     for tag in tags:
         number = tag.removesuffix(suffix) if suffix and tag.endswith(suffix) else tag if not suffix else ''
-        if VERSION.fullmatch(number) and tuple(map(int, number.split('.'))) > current:
-            raise ValueError('release could move latest backward')
+        if VERSION.fullmatch(number):
+            stable.append((tag, tuple(map(int, number.split('.')))))
+    if any(number > current for _, number in stable):
+        raise ValueError('release could move latest backward')
+    latest = 'latest' + suffix
+    if latest in tags:
+        latest_digest = registry.digest(latest)
+        if not any(registry.digest(tag) == latest_digest for tag, _ in stable):
+            raise ValueError('latest does not match a known release version')
     for tag in (version + suffix, 'sha-' + revision + suffix):
         if tag in tags:
             if not publish:

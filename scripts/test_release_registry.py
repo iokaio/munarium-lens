@@ -23,6 +23,11 @@ class RegistryTest(unittest.TestCase):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 release.check(Registry({tag: self.digest}), self.version, self.revision, False)
 
+    def test_latest_must_match_a_known_stable_release(self):
+        with self.assertRaisesRegex(ValueError, 'latest does not match'):
+            release.check(Registry({'latest': self.digest}), self.version, self.revision, False)
+        release.check(Registry({'latest': self.digest, '1.4.0': self.digest}), self.version, self.revision, False)
+
     def test_publish_accepts_only_matching_immutable_tags(self):
         tags = {'1.5.1': self.digest, 'sha-' + self.revision: self.digest}
         release.check(Registry(tags), self.version, self.revision, True, self.digest)
