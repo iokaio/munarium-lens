@@ -19,6 +19,11 @@ pub enum StageBackend {
     /// build with the `qwen3` feature.
     #[cfg(feature = "qwen3")]
     Qwen3,
+    /// A compact cross-encoder reranker (DeBERTa-v2, ModernBERT or BERT
+    /// sequence classifier) on Candle, CPU. Reranking only; present only in a
+    /// build with the `cross-encoder` feature.
+    #[cfg(feature = "cross-encoder")]
+    CrossEncoder,
 }
 
 /// A verified artifact directory for a model-backed stage.
@@ -425,6 +430,19 @@ const BACKENDS: &str = "disabled, reference or qwen3";
 #[cfg(not(feature = "qwen3"))]
 const BACKENDS: &str = "disabled or reference";
 
+/// What a stage variable accepts in this build. A cross-encoder only ranks.
+fn expected_backends(variable: &str) -> &'static str {
+    let reranking = variable == "LENS_RERANKING_BACKEND";
+    match (
+        cfg!(feature = "qwen3"),
+        cfg!(feature = "cross-encoder") && reranking,
+    ) {
+        (true, true) => "disabled, reference, qwen3 or cross-encoder",
+        (false, true) => "disabled, reference or cross-encoder",
+        _ => BACKENDS,
+    }
+}
+
 fn backend(
     get: &impl Fn(&str) -> Option<String>,
     variable: &'static str,
@@ -434,9 +452,13 @@ fn backend(
         Some("reference") => Ok(StageBackend::Reference),
         #[cfg(feature = "qwen3")]
         Some("qwen3") => Ok(StageBackend::Qwen3),
+        #[cfg(feature = "cross-encoder")]
+        Some("cross-encoder") if variable == "LENS_RERANKING_BACKEND" => {
+            Ok(StageBackend::CrossEncoder)
+        }
         Some(_) => Err(ConfigError {
             variable,
-            expected: BACKENDS,
+            expected: expected_backends(variable),
         }),
     }
 }
@@ -600,6 +622,8 @@ fn is_model_backed(backend: StageBackend) -> bool {
         StageBackend::Disabled | StageBackend::Reference => false,
         #[cfg(feature = "qwen3")]
         StageBackend::Qwen3 => true,
+        #[cfg(feature = "cross-encoder")]
+        StageBackend::CrossEncoder => true,
     }
 }
 
@@ -818,6 +842,34 @@ mod tests {
         assert!(!error.to_string().contains("/srv/lens"));
         let error = lookup(&[("LENS_EMBEDDING_MANIFEST_SHA256", &digest)]).unwrap_err();
         assert_eq!(error.variable, "LENS_EMBEDDING_ARTIFACTS");
+    }
+
+    #[cfg(not(feature = "cross-encoder"))]
+    #[test]
+    fn refuses_the_cross_encoder_backend_in_a_build_without_it() {
+        let error = lookup(&[("LENS_RERANKING_BACKEND", "cross-encoder")]).unwrap_err();
+        assert_eq!(error.variable, "LENS_RERANKING_BACKEND");
+    }
+
+    #[cfg(feature = "cross-encoder")]
+    #[test]
+    fn a_cross_encoder_only_reranks_and_needs_artifacts() {
+        let error = lookup(&[("LENS_EMBEDDING_BACKEND", "cross-encoder")]).unwrap_err();
+        assert_eq!(error.variable, "LENS_EMBEDDING_BACKEND");
+        assert!(!error.expected.contains("cross-encoder"));
+        let error = lookup(&[("LENS_RERANKING_BACKEND", "cross-encoder")]).unwrap_err();
+        assert_eq!(error.variable, "LENS_RERANKING_ARTIFACTS");
+        let digest = "0f".repeat(32);
+        let config = lookup(&[
+            ("LENS_RERANKING_BACKEND", "cross-encoder"),
+            ("LENS_RERANKING_ARTIFACTS", "/srv/lens/reranker"),
+            ("LENS_RERANKING_MANIFEST_SHA256", &digest),
+        ])
+        .unwrap();
+        assert_eq!(config.reranking, StageBackend::CrossEncoder);
+        assert_eq!(config.embedding, StageBackend::Disabled);
+        let error = lookup(&[("LENS_RERANKING_BACKEND", "other")]).unwrap_err();
+        assert!(error.expected.contains("cross-encoder"));
     }
 
     #[cfg(not(feature = "qwen3"))]

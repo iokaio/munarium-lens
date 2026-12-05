@@ -21,9 +21,11 @@ use tokio::net::TcpListener;
 mod admission;
 mod backend;
 mod config;
+#[cfg(feature = "cross-encoder")]
+mod cross_encoder;
 #[cfg(feature = "fetch")]
 pub mod fetch;
-#[cfg(any(feature = "qwen3", feature = "fetch"))]
+#[cfg(any(feature = "qwen3", feature = "cross-encoder", feature = "fetch"))]
 mod manifest;
 #[cfg(feature = "qwen3")]
 mod qwen3;
@@ -143,14 +145,14 @@ fn valid_scores(scores: &[f32], count: usize) -> bool {
 }
 
 /// Log a content-free load failure category for a stage.
-#[cfg(feature = "qwen3")]
+#[cfg(any(feature = "qwen3", feature = "cross-encoder"))]
 fn load_failed(stage: &str, error: manifest::ArtifactError) {
     eprintln!("Lens {stage} stage did not load: {error}");
 }
 
 /// Whether a load failure means the local bundle is missing or damaged,
 /// so a configured startup fetch can repair it.
-#[cfg(all(feature = "qwen3", feature = "fetch"))]
+#[cfg(all(any(feature = "qwen3", feature = "cross-encoder"), feature = "fetch"))]
 fn refetchable(error: manifest::ArtifactError) -> bool {
     use manifest::ArtifactError as E;
     matches!(
@@ -165,7 +167,7 @@ fn refetchable(error: manifest::ArtifactError) -> bool {
 /// Load a model-backed stage. With a configured bundle whose local copy is
 /// missing or damaged, fetch it first; the fetched directory then passes the
 /// same verification as an operator-supplied one. Runs only at startup.
-#[cfg(feature = "qwen3")]
+#[cfg(any(feature = "qwen3", feature = "cross-encoder"))]
 fn load_stage<T>(
     stage: &str,
     config: &Config,
@@ -241,6 +243,25 @@ fn load_qwen3_reranking(config: &Config) -> Option<Arc<dyn RerankingBackend>> {
     Some(Arc::new(backend))
 }
 
+#[cfg(feature = "cross-encoder")]
+fn load_cross_encoder(config: &Config) -> Option<Arc<dyn RerankingBackend>> {
+    let artifacts = config.reranking_artifacts.as_ref()?;
+    let backend = load_stage(
+        "reranking",
+        config,
+        config.reranking_bundle.as_ref(),
+        artifacts,
+        || {
+            cross_encoder::CrossEncoderReranking::load(
+                &artifacts.directory,
+                &artifacts.manifest_sha256,
+                config.limits.max_input_tokens,
+            )
+        },
+    )?;
+    Some(Arc::new(backend))
+}
+
 impl AppState {
     /// Load and probe each configured stage. Model loading reads and hashes
     /// the artifacts, so call this off the async runtime.
@@ -255,6 +276,9 @@ impl AppState {
             ))),
             #[cfg(feature = "qwen3")]
             StageBackend::Qwen3 => load_qwen3_embedding(config),
+            // Configuration refuses a cross-encoder for the embedding stage.
+            #[cfg(feature = "cross-encoder")]
+            StageBackend::CrossEncoder => None,
         };
         let embedding = match (config.embedding, embedding) {
             (StageBackend::Disabled, _) => StageState::Disabled,
@@ -269,6 +293,8 @@ impl AppState {
             StageBackend::Reference => Some(Arc::new(reference::ReferenceReranking::new())),
             #[cfg(feature = "qwen3")]
             StageBackend::Qwen3 => load_qwen3_reranking(config),
+            #[cfg(feature = "cross-encoder")]
+            StageBackend::CrossEncoder => load_cross_encoder(config),
         };
         let reranking = match (config.reranking, reranking) {
             (StageBackend::Disabled, _) => StageState::Disabled,

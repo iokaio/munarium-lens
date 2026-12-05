@@ -37,7 +37,10 @@ const MAX_FILES: usize = 64;
 
 /// Content-free reason a stage's artifacts were rejected.
 // A fetch-only build parses manifests but loads no stage.
-#[cfg_attr(not(feature = "qwen3"), allow(dead_code))]
+#[cfg_attr(
+    not(any(feature = "qwen3", feature = "cross-encoder")),
+    allow(dead_code)
+)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ArtifactError {
     /// The manifest is missing, unreadable or too large.
@@ -97,8 +100,11 @@ struct FileEntry {
     sha256: String,
 }
 
-// The profile fields are read only by stage loading (`qwen3`).
-#[cfg_attr(not(feature = "qwen3"), allow(dead_code))]
+// The profile fields are read only by stage loading (`qwen3`, `cross-encoder`).
+#[cfg_attr(
+    not(any(feature = "qwen3", feature = "cross-encoder")),
+    allow(dead_code)
+)]
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -114,7 +120,7 @@ struct Manifest {
 }
 
 /// What the loading backend requires of a manifest.
-#[cfg(feature = "qwen3")]
+#[cfg(any(feature = "qwen3", feature = "cross-encoder"))]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Expected<'a> {
     pub(crate) stage: &'a str,
@@ -127,7 +133,7 @@ pub(crate) struct Expected<'a> {
 }
 
 /// A verified manifest with the bytes of the files the backend loads.
-#[cfg(feature = "qwen3")]
+#[cfg(any(feature = "qwen3", feature = "cross-encoder"))]
 #[derive(Debug)]
 pub(crate) struct Verified {
     pub(crate) served_model: String,
@@ -135,7 +141,7 @@ pub(crate) struct Verified {
     files: BTreeMap<String, Vec<u8>>,
 }
 
-#[cfg(feature = "qwen3")]
+#[cfg(any(feature = "qwen3", feature = "cross-encoder"))]
 impl Verified {
     /// Take the verified bytes of a required file.
     pub(crate) fn take(&mut self, path: &str) -> Result<Vec<u8>, ArtifactError> {
@@ -300,7 +306,7 @@ fn check_files(
 
 /// Read `lens-manifest.json` from `directory` and verify it and every file
 /// it lists against `expected_sha256`.
-#[cfg(feature = "qwen3")]
+#[cfg(any(feature = "qwen3", feature = "cross-encoder"))]
 pub(crate) fn verify_directory(
     directory: &Path,
     expected_sha256: &[u8; 32],
@@ -312,7 +318,7 @@ pub(crate) fn verify_directory(
 }
 
 /// Verify manifest bytes and the files they list under `directory`.
-#[cfg(feature = "qwen3")]
+#[cfg(any(feature = "qwen3", feature = "cross-encoder"))]
 pub(crate) fn verify(
     directory: &Path,
     manifest_bytes: &[u8],
@@ -425,7 +431,7 @@ pub(crate) mod tests {
         assert_eq!(parse_sha256(&"g".repeat(64)), None);
     }
 
-    #[cfg(feature = "qwen3")]
+    #[cfg(any(feature = "qwen3", feature = "cross-encoder"))]
     mod stage {
         use super::*;
 
