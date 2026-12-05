@@ -2,23 +2,29 @@ name: dco
 
 on:
   pull_request:
+  push:
+    branches: [main]
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   signed-off:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Verify DCO trailers on each PR commit
+      - name: Verify DCO trailers on each introduced commit
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
+          set -euo pipefail
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$HEAD" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$BASE" != 0000000000000000000000000000000000000000 ]]
           missing=0
           commits=$(git rev-list "${BASE}..${HEAD}")
           for commit in $commits; do
