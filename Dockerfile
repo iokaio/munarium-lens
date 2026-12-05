@@ -29,6 +29,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY docs/design/gte-manifests ./docs/design/gte-manifests
 COPY scripts/onnxruntime_package.py ./scripts/onnxruntime_package.py
+COPY ort-package.nupkg /tmp/ort-package.nupkg
 RUN case "$LENS_FEATURES" in \
       "" | fetch) ;; \
       *) echo "LENS_FEATURES must be empty or fetch" >&2; exit 1 ;; \
@@ -36,7 +37,7 @@ RUN case "$LENS_FEATURES" in \
  && cargo build --locked --release ${LENS_FEATURES:+--features "$LENS_FEATURES"} \
  && mkdir -p /out/cache \
  && case "$TARGETARCH" in amd64) ort_arch=linux-x64 ;; arm64) ort_arch=linux-arm64 ;; *) exit 1 ;; esac \
- && python3 scripts/onnxruntime_package.py --kind cpu --platform "$ort_arch" --output /out \
+ && python3 scripts/onnxruntime_package.py --kind cpu --platform "$ort_arch" --output /out --package /tmp/ort-package.nupkg \
  && cp target/release/munarium-lens /out/munarium-lens
 
 FROM gcr.io/distroless/cc-debian12:nonroot@sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f

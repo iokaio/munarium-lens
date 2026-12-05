@@ -84,7 +84,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y skopeo
           case "$ARCH" in amd64) ort_platform=linux-x64 ;; arm64) ort_platform=linux-arm64 ;; *) exit 1 ;; esac
-          python3 scripts/onnxruntime_package.py --kind cpu --platform "$ort_platform" --output "$RUNNER_TEMP/ort-cpu" --verify-signature
+          python3 scripts/onnxruntime_package.py --kind cpu --platform "$ort_platform" --output "$RUNNER_TEMP/ort-cpu" --verify-signature --save-package ort-package.nupkg
           docker build --build-arg "SOURCE_REVISION=$REVISION" -t lens:build .
           cid=$(docker create lens:build)
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
@@ -163,7 +163,7 @@ jobs:
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y skopeo
-          python3 scripts/onnxruntime_package.py --kind cuda --platform linux-x64 --output "$RUNNER_TEMP/ort-cuda" --verify-signature
+          python3 scripts/onnxruntime_package.py --kind cuda --platform linux-x64 --output "$RUNNER_TEMP/ort-cuda" --verify-signature --save-package ort-package.nupkg
           docker build -f Dockerfile.cuda --build-arg LENS_FEATURES=cuda,fetch --build-arg "SOURCE_REVISION=$REVISION" -t lens:cuda-build .
           skopeo copy --format oci docker-daemon:lens:cuda-build oci:oci-cuda:release
           tar -cf oci-cuda.tar oci-cuda
@@ -201,9 +201,10 @@ jobs:
             esac
             for precision in int8 f16; do
               bundle="$model-$precision"
+              printf "Model: Alibaba-NLP/%s\nModel card: https://huggingface.co/Alibaba-NLP/%s/tree/%s\nLicence: Apache-2.0 (declared by model card; upstream has no LICENSE file).\nTraining-data provenance review pending; maintainer accepted shipping before review.\n" "$model" "$model" "$revision" > "$RUNNER_TEMP/lens-model-legal/MODEL_ATTRIBUTION.txt"
               digest=$(sha256sum "docs/design/gte-manifests/$bundle.json" | cut -d' ' -f1)
               target/release/munarium-lens fetch --bundle "$bundle" --revision "$revision" --manifest-sha256 "$digest" --cache-dir "$cache"
-              tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C "$cache" "$bundle" -C "$RUNNER_TEMP/lens-model-legal" LICENSE THIRD_PARTY_NOTICES.md | gzip -n > "$RUNNER_TEMP/model-$bundle.tar.gz"
+              tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C "$cache" "$bundle" -C "$RUNNER_TEMP/lens-model-legal" LICENSE THIRD_PARTY_NOTICES.md MODEL_ATTRIBUTION.txt | gzip -n > "$RUNNER_TEMP/model-$bundle.tar.gz"
             done
           done
           (cd "$RUNNER_TEMP" && sha256sum model-*.tar.gz > MODEL_SHA256SUMS)

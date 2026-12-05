@@ -23,8 +23,9 @@ class PackageTest(unittest.TestCase):
                 bundle.writestr('../outside', b'not extracted')
             digest = hashlib.sha256(archive.read_bytes()).hexdigest()
             with patch.dict(package.PACKAGES, {'cpu': ('fixture', digest)}):
-                package.install('cpu', 'win-x64', root / 'out', archive)
+                package.install('cpu', 'win-x64', root / 'out', archive, save_package=root / 'saved.nupkg')
             self.assertEqual((root / 'out' / 'onnxruntime.dll').read_bytes(), b'fixture')
+            self.assertEqual((root / 'saved.nupkg').read_bytes(), archive.read_bytes())
             self.assertFalse((root / 'outside').exists())
 
     def test_bad_hash_and_unsupported_platform_refuse_before_extraction(self):
@@ -33,8 +34,9 @@ class PackageTest(unittest.TestCase):
             archive = root / 'fixture.nupkg'
             archive.write_bytes(b'invalid')
             with self.assertRaisesRegex(ValueError, 'SHA-256'):
-                package.install('cpu', 'win-x64', root / 'out', archive)
+                package.install('cpu', 'win-x64', root / 'out', archive, save_package=root / 'saved.nupkg')
             self.assertFalse((root / 'out').exists())
+            self.assertFalse((root / 'saved.nupkg').exists())
             with self.assertRaisesRegex(ValueError, 'unsupported'):
                 package.install('cuda', 'win-x64', root / 'out', archive)
 

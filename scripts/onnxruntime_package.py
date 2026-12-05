@@ -22,7 +22,7 @@ FILES = {
 }
 
 
-def install(kind, platform, output, package=None, verify_signature=False):
+def install(kind, platform, output, package=None, verify_signature=False, save_package=None):
     if (kind, platform) not in FILES:
         raise ValueError("unsupported runtime platform")
     name, expected = PACKAGES[kind]
@@ -56,6 +56,8 @@ def install(kind, platform, output, package=None, verify_signature=False):
                 (output / filename).write_bytes(data)
             (output / "ThirdPartyNotices.txt").write_bytes(source.read("ThirdPartyNotices.txt"))
             (output / "ONNXRUNTIME_LICENSE").write_bytes(source.read("LICENSE"))
+        if save_package is not None:
+            Path(save_package).write_bytes(archive.read_bytes())
         print(f"Verified Microsoft ONNX Runtime {VERSION} {kind}/{platform}")
 
 
@@ -66,8 +68,9 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--package", help="already downloaded pinned nupkg")
     parser.add_argument("--verify-signature", action="store_true")
+    parser.add_argument("--save-package", help="save the verified package for an image build")
     args = parser.parse_args()
-    install(args.kind, args.platform, args.output, args.package, args.verify_signature)
+    install(args.kind, args.platform, args.output, args.package, args.verify_signature, args.save_package)
 
 
 if __name__ == "__main__":

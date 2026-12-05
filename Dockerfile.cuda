@@ -11,11 +11,12 @@ COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 COPY docs/design/gte-manifests ./docs/design/gte-manifests
 COPY scripts/onnxruntime_package.py ./scripts/onnxruntime_package.py
+COPY ort-package.nupkg /tmp/ort-package.nupkg
 RUN test "$TARGETARCH" = amd64 \
  && case "$LENS_FEATURES" in cuda|cuda,fetch) ;; *) echo 'LENS_FEATURES must be cuda or cuda,fetch' >&2; exit 1 ;; esac \
  && cargo build --locked --release --features "$LENS_FEATURES" \
  && mkdir -p /out/cache \
- && python3 scripts/onnxruntime_package.py --kind cuda --platform linux-x64 --output /out \
+ && python3 scripts/onnxruntime_package.py --kind cuda --platform linux-x64 --output /out --package /tmp/ort-package.nupkg \
  && cp target/release/munarium-lens /out/munarium-lens
 
 FROM nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04@sha256:14d94b039cb94bbd5da559f303b46bc4b0d5d6c24ab1a9d7b186e566ed3400dc
