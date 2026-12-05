@@ -35,6 +35,21 @@ The target 1.5.1 release must provide:
 
 Version `0.0.0` may be rehearsed but cannot be published.
 
+The CPU runtime uses a minimal layer assembled from Debian 12 packages at the
+fixed 2026-12-05 snapshot. The Debian 13 distroless candidate had HIGH OpenSSL
+findings, and Debian 12's no-OpenSSL distroless base did not include the C++
+library ONNX Runtime requires. The final layer retains package metadata and
+licence files for the libraries it ships. The CUDA image uses the pinned
+13.1.1 cuDNN runtime and Ubuntu packages from the same snapshot date; the
+unmodified NVIDIA image had HIGH findings. Both images remain subject to the
+unchanged HIGH and CRITICAL vulnerability gate.
+
+In the local CUDA 13.1.1 image check, a GTX 1650 Ti selected both FP16
+models with `--gpus all`; the embedding matched the earlier FP16 output
+and the reranker returned 2.46094. Without GPU access the same image selected
+both INT8 CPU models. These are single-host smoke checks, not production
+qualification.
+
 ## Before a run
 
 Merge the release workflow and the intended version into protected `main`.
