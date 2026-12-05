@@ -699,10 +699,14 @@ impl<'a> Fetcher<'a> {
 /// Try each source in [`SOURCE_ORDER`] until one succeeds.
 fn first_success<T>(
     what: &str,
+    pin: &Pin,
     mut attempt: impl FnMut(Source) -> Result<T, FetchError>,
 ) -> Result<T, FetchError> {
     let mut last = FetchError::SourceUnavailable;
     for source in SOURCE_ORDER {
+        if source == Source::GitHubReleases && gte_pin(&pin.bundle, &pin.revision).is_some() {
+            continue;
+        }
         match attempt(source) {
             Ok(value) => return Ok(value),
             Err(error) => {
@@ -753,7 +757,7 @@ pub fn fetch_bundle(
     let manifest_present = local.is_some();
     let bytes = match local {
         Some(bytes) => bytes,
-        None => first_success("manifest", |source| fetcher.manifest(source, pin))?,
+        None => first_success("manifest", pin, |source| fetcher.manifest(source, pin))?,
     };
     let listing = manifest::parse(&bytes, &pin.manifest_sha256)
         .map_err(|error| FetchError::ManifestRejected(error.category()))?;
@@ -771,7 +775,9 @@ pub fn fetch_bundle(
         let parent = target.parent().ok_or(FetchError::WriteFailed)?;
         fs::create_dir_all(parent).map_err(|_| FetchError::WriteFailed)?;
         remove_partials(parent);
-        first_success("file", |source| fetcher.file(source, pin, file, &target))?;
+        first_success("file", pin, |source| {
+            fetcher.file(source, pin, file, &target)
+        })?;
         fetched += 1;
     }
     if !manifest_present {
@@ -1444,6 +1450,23 @@ pub(crate) mod tests {
                     .contains("Alibaba-NLP")
             );
         }
+    }
+
+    #[test]
+    fn gte_failures_never_try_github() {
+        let pin = Pin::new(
+            "gte-modernbert-base-int8",
+            "e7f32e3c00f91d699e8c43b53106206bcc72bb22",
+            &"00".repeat(32),
+        )
+        .unwrap();
+        let mut attempted = Vec::new();
+        let result = first_success::<()>("file", &pin, |source| {
+            attempted.push(source);
+            Err(FetchError::SourceUnavailable)
+        });
+        assert!(result.is_err());
+        assert_eq!(attempted, [Source::HuggingFace]);
     }
 
     // ---- A synthetic bundle ------------------------------------------------
