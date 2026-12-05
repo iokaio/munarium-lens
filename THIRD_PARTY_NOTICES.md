@@ -34,15 +34,15 @@ repositories and carry the same stated model-card attribution and licence.
 INT8 model manifests and fetch pins are included; the backend serves INT8 on
 CPU. CUDA FP16 qualification remains pending.
 
-Microsoft [ONNX Runtime](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.31.1)
-1.31.1 is licensed under MIT. The CPU NuGet package SHA-256 is
-`6871ccbc97f3d5bdb4095a1dcec33aa78d56f6ed8de5980ef5fa1d9f2e7c679a`.
+Microsoft [ONNX Runtime](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.31.0)
+1.31.0 is licensed under MIT. The CPU NuGet package SHA-256 is
+`7e35fdb4f5adb62f01e60798e2e5ed05108f5fbbe1cca03fbcc37903cf7c5e3b`.
 `dotnet nuget verify --all` verified both Microsoft author and NuGet repository
 signatures on 5 December 2026. The installer retains the package's `LICENSE`
 and `ThirdPartyNotices.txt` with the extracted library. CUDA package selection
 is pending the CUDA 12 distribution clarification. The nuget.org
-`Microsoft.ML.OnnxRuntime.Gpu.Linux` 1.31.1 package tested here has SHA-256
-`cfb5315b87f812d8d91194075eb4aab3cbfd97a932f2b56c9bfa41e36087c4a2`;
+`Microsoft.ML.OnnxRuntime.Gpu.Linux` 1.31.0 package tested here has SHA-256
+`7cd256a2b6a0713a55bbb7f60b175ff004d462d56a07572a15a2ed07456514d7`;
 its Microsoft author and NuGet repository signatures also passed
 `dotnet nuget verify --all`, but its provider requires CUDA 13.
 

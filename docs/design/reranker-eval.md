@@ -239,7 +239,7 @@ session loads and may be affected by OS file caching.
 
 With padding disabled, the quick-sort reference pair returned an INT8 logit
 of 2.20288 in ONNX Runtime 1.32.0 and in the Lens CPU smoke test using the
-pinned 1.31.1 native library. The ignored real-weight test uses an absolute
+pinned 1.31.0 native library. The ignored real-weight test uses an absolute
 logit tolerance of 0.02 and requires INT8/FP32 embedding cosine above 0.95.
 
 After CLS pooling and normalization, INT8 versus FP32 cosine agreement on the

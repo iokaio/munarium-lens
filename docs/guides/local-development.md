@@ -85,7 +85,7 @@ For a bare CPU binary, run `python scripts/onnxruntime_package.py --kind cpu
 use `linux-x64` or `linux-arm64` on Linux. The installer downloads and checks
 the pinned Microsoft NuGet package before extracting the library and notices.
 The optional signature check requires the .NET SDK. No runtime download occurs.
-CUDA qualification is pending: the nuget.org GPU 1.31.1 package requires
+CUDA qualification is pending: the nuget.org GPU 1.31.0 package requires
 CUDA 13 while the approved deployment requires CUDA 12.
 
 ## gte models

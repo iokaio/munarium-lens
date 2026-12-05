@@ -4,7 +4,7 @@
 
 - Prepare the Lens 1.5.1 release.
 - Select INT8 CPU or FP16 CUDA with `LENS_DEVICE=auto|cpu|cuda` (`auto` by
-  default). CPU uses ONNX Runtime 1.31.1; CUDA remains under qualification.
+  default). CPU uses ONNX Runtime 1.31.0; CUDA remains under qualification.
   The native library is installed from a pinned, verified NuGet package.
 
 - Pin Rust 1.100.1 for local builds and the Docker builder, including the

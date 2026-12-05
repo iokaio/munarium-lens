@@ -9,7 +9,7 @@ output is 768-dimensional, using CLS pooling and L2 normalization. Server
 sends plain queries and passages to both stages, with no instruction prefix.
 A new embedding identity requires a new index.
 
-The default `gte` feature uses `ort` 2.0.0-rc.15 with ONNX Runtime 1.31.1;
+The default `gte` feature uses `ort` 2.0.0-rc.15 with ONNX Runtime 1.31.0;
 `fetch` is optional. The native library is installed before startup, with no
 runtime download. Both stages are disabled until the operator configures their
 verified bundles. See the [local guide](../guides/local-development.md) and

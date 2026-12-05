@@ -9,10 +9,10 @@ import urllib.request
 import zipfile
 import xml.etree.ElementTree as ET
 
-VERSION = "1.31.1"
+VERSION = "1.31.0"
 PACKAGES = {
-    "cpu": ("microsoft.ml.onnxruntime", "6871ccbc97f3d5bdb4095a1dcec33aa78d56f6ed8de5980ef5fa1d9f2e7c679a"),
-    "cuda": ("microsoft.ml.onnxruntime.gpu.linux", "cfb5315b87f812d8d91194075eb4aab3cbfd97a932f2b56c9bfa41e36087c4a2"),
+    "cpu": ("microsoft.ml.onnxruntime", "7e35fdb4f5adb62f01e60798e2e5ed05108f5fbbe1cca03fbcc37903cf7c5e3b"),
+    "cuda": ("microsoft.ml.onnxruntime.gpu.linux", "7cd256a2b6a0713a55bbb7f60b175ff004d462d56a07572a15a2ed07456514d7"),
 }
 FILES = {
     ("cpu", "win-x64"): ("onnxruntime.dll", "onnxruntime_providers_shared.dll"),

@@ -15,7 +15,7 @@ class PackageTest(unittest.TestCase):
             root = Path(tmp)
             archive = root / 'fixture.nupkg'
             with zipfile.ZipFile(archive, 'w') as bundle:
-                bundle.writestr('fixture.nuspec', '<package><metadata><id>fixture</id><version>1.31.1</version></metadata></package>')
+                bundle.writestr('fixture.nuspec', '<package><metadata><id>fixture</id><version>1.31.0</version></metadata></package>')
                 bundle.writestr('runtimes/win-x64/native/onnxruntime.dll', b'fixture')
                 bundle.writestr('runtimes/win-x64/native/onnxruntime_providers_shared.dll', b'provider')
                 bundle.writestr('ThirdPartyNotices.txt', b'notices')
