@@ -287,7 +287,10 @@ HTTP requests, CUDA embedding p50/p95 was 47.11/69.15 ms and reranking was
 2,346 MiB in use while both models were loaded; a separate forced-CPU run
 reported 1,226 MiB, so the indicative device-wide difference was 1,120 MiB.
 These are not isolated per-model allocations. Explicit CPU with GPU access
-also selected both INT8 models. The FP16 embedding cosine against the CPU
+also selected both INT8 models. In separate single-stage runs, each stage
+reported 1,807 MiB device-wide, versus 1,218 MiB in a nearby no-model
+measurement (about 589 MiB additional per stage, subject to other GPU use).
+The FP16 embedding cosine against the CPU
 FP16 reference was 0.9999989 (maximum component error 0.000616), and the
 reranker logit was 2.46094 versus CPU 2.46121. The no-GPU CPU INT8 run had
 embedding p50/p95 16.65/44.99 ms and reranking 20.63/35.25 ms, with 3.69 s
