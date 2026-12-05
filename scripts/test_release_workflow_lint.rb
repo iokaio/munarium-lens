@@ -74,6 +74,10 @@ class ReleaseWorkflowLintTest < Minitest::Test
     refute_empty check(doc)
     doc['jobs']['unsafe']['steps'][0]['env']['KEY'] = '${{ secrets.GITHUB_TOKEN }}'
     assert_empty check(doc)
+    doc['jobs']['unsafe']['steps'][0]['env']['KEY'] = "${{ secrets['OTHER'] }}"
+    refute_empty check(doc)
+    doc['jobs']['unsafe']['steps'][0]['env']['KEY'] = "${{ secrets[inputs.name] }}"
+    refute_empty check(doc)
   end
 
   def test_privileged_job_needs_release_environment
@@ -91,7 +95,7 @@ class ReleaseWorkflowLintTest < Minitest::Test
   end
 
   def test_rejects_untrusted_expressions_in_run_and_with
-    ['inputs.version', 'github.event.issue.title', 'toJSON(github)'].each do |expression|
+    ['inputs.version', "inputs['version']", 'github.event.issue.title', "github['event']", 'toJSON(github)'].each do |expression|
       %w[run with].each do |field|
         doc = workflow
         value = "value ${{ #{expression} }}"

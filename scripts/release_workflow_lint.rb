@@ -4,8 +4,8 @@ require 'yaml'
 module ReleaseWorkflowLint
   PIN = /\A[^\s@]+@[0-9a-f]{40}\z/
   PUBLISH = /\Ainputs\.publish\z/
-  SECRET = /\bsecrets\.([a-zA-Z_][a-zA-Z0-9_]*)/i
-  UNSAFE_EXPRESSION = /\$\{\{(?:(?!\}\}).)*(?:\binputs\s*\.|\bgithub\s*\.\s*event\b|\btoJSON\s*\()(?:(?!\}\}).)*\}\}/im
+  SECRET = /\bsecrets\s*(?:\.\s*([a-zA-Z_][a-zA-Z0-9_]*)|\[\s*([^\]]+)\s*\])/i
+  UNSAFE_EXPRESSION = /\$\{\{(?:(?!\}\}).)*(?:\binputs\b|\bgithub\s*(?:\.\s*event\b|\[\s*['"]event['"])|\btoJSON\s*\()(?:(?!\}\}).)*\}\}/im
 
   def self.publish_guard?(condition)
     return false unless condition.is_a?(String)
@@ -47,7 +47,12 @@ module ReleaseWorkflowLint
       end
       permissions = job['permissions']
       writes = permissions == 'write-all' || (permissions.is_a?(Hash) && permissions.values.include?('write'))
-      secret = strings(job).any? { |value| value.scan(SECRET).flatten.any? { |s| s.upcase != 'GITHUB_TOKEN' } }
+      secret = strings(job).any? do |value|
+        value.scan(SECRET).any? do |dot, bracket|
+          reference = dot || bracket.to_s.strip.sub(/\A['"]/, '').sub(/['"]\z/, '')
+          reference.upcase != 'GITHUB_TOKEN'
+        end
+      end
       privileged = job.key?('environment') || writes || secret
       environment = job['environment'].is_a?(Hash) ? job['environment']['name'] : job['environment']
       if release && privileged && (environment != 'release' || !publish_guard?(job['if']))
