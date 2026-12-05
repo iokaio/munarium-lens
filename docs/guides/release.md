@@ -10,7 +10,9 @@ cannot be published by this workflow.
 
 Merge the release workflow and the intended version into protected `main`.
 Wait for `signed-off`, `lens-cpu`, and `private material, licences and notices`
-to succeed on that exact commit. The DCO workflow checks commits pushed to
+to succeed on that exact commit. The gate lists these checks in
+`scripts/release_plan.py`; update that list whenever required checks change.
+The DCO workflow checks commits pushed to
 `main`, so a release commit must carry a sign-off. Create an annotated tag
 `vX.Y.Z` pointing at that commit under the tag ruleset. The version must match
 `Cargo.toml`. The maintainer must configure the `release` environment to permit
