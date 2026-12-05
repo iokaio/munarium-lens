@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.1 â€” 2026-12-05
+## 1.5.1 — 2026-12-05
 
 - Prepare the Lens 1.5.1 release.
 - Pin container bases: Rust builder `sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85`, distroless cc `sha256:9dac0a79194e45a7da0158a9c6da57b217585af0786db3845d1f0ec1a0dd182f`, and NVIDIA CUDA runtime `sha256:14d94b039cb94bbd5da559f303b46bc4b0d5d6c24ab1a9d7b186e566ed3400dc`.

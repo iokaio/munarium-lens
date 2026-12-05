@@ -27,7 +27,7 @@ verified bundles. See the [local guide](../guides/local-development.md) and
 
 Both model cards declare Apache-2.0; their repositories have no LICENSE file.
 The maintainer accepted shipping while training-data provenance review remains
-pending. The manifests list exactly the files loaded, including the FP16 ONNX
+pending. The manifests list exactly the files loaded, including the selected ONNX
 weights; the repository and image contain no weights.
 
 ## What LENS-2 and LENS-3 measure
