@@ -1,0 +1,345 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Lens release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Checked-in version (without v)
+        required: true
+        type: string
+      publish:
+        description: Publish the certified release
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      sha: ${{ steps.plan.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+        run: python3 scripts/release_plan.py
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build native reference image and extract its binary
+        env:
+          ARCH: ${{ matrix.arch }}
+          REVISION: ${{ needs.plan.outputs.sha }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+          docker build --build-arg "SOURCE_REVISION=$REVISION" -t lens:build .
+          cid=$(docker create lens:build)
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+          docker cp "$cid:/munarium-lens" "munarium-lens-linux-$ARCH"
+          skopeo copy --format oci docker-daemon:lens:build "oci:oci-$ARCH:release"
+          tar -cf "oci-$ARCH.tar" "oci-$ARCH"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: platform-${{ matrix.arch }}
+          path: |
+            oci-${{ matrix.arch }}.tar
+            munarium-lens-linux-${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.assemble.outputs.digest }}
+      sums_digest: ${{ steps.assemble.outputs.sums_digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: platform-*
+          merge-multiple: true
+          path: platform
+      - id: assemble
+        run: |
+          set -euo pipefail
+          tar -xf platform/oci-amd64.tar
+          tar -xf platform/oci-arm64.tar
+          python3 scripts/release_oci.py assemble oci-amd64 oci-arm64 image
+          mkdir dist
+          tar -cf dist/image.tar image
+          cp platform/munarium-lens-linux-* dist/
+          (cd dist && sha256sum munarium-lens-linux-amd64 munarium-lens-linux-arm64 > SHA256SUMS)
+          echo "sums_digest=$(sha256sum dist/SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-candidate
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  certify:
+    needs: [plan, assemble]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+            trivy_arch: 64bit
+            trivy_sha: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            trivy_arch: ARM64
+            trivy_sha: fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-candidate
+          path: dist
+      - name: Run the lens-cpu checks
+        run: |
+          set -euo pipefail
+          cargo fetch --locked
+          cargo fmt --all --check
+          cargo clippy --locked --offline --all-targets -- -D warnings
+          cargo test --locked --offline
+          cargo build --locked --offline
+      - name: Verify and test the assembled platform
+        env:
+          DIGEST: ${{ needs.assemble.outputs.digest }}
+          SUMS_DIGEST: ${{ needs.assemble.outputs.sums_digest }}
+          ARCH: ${{ matrix.arch }}
+          TRIVY_ARCH: ${{ matrix.trivy_arch }}
+          TRIVY_SHA: ${{ matrix.trivy_sha }}
+        run: |
+          set -euo pipefail
+          echo "$SUMS_DIGEST  dist/SHA256SUMS" | sha256sum -c -
+          (cd dist && sha256sum -c SHA256SUMS)
+          tar -xf dist/image.tar
+          python3 scripts/release_oci.py verify image "$DIGEST"
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+          skopeo --override-arch "$ARCH" copy oci:image:release docker-daemon:lens:certify
+          cid=$(docker create lens:certify)
+          docker cp "$cid:/munarium-lens" actual-binary
+          docker rm "$cid"
+          cmp actual-binary "dist/munarium-lens-linux-$ARCH"
+          docker run -d --name lens-smoke --network host -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 lens:certify
+          trap 'docker rm -f lens-smoke >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null
+          archive="$RUNNER_TEMP/trivy.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-${TRIVY_ARCH}.tar.gz"
+          echo "$TRIVY_SHA  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" trivy
+          "$RUNNER_TEMP/trivy" image --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 lens:certify
+          printf 'architecture=%s\nimage=%s\nsource=%s\nchecks=lens-cpu,smoke,trivy\n' "$ARCH" "$DIGEST" "$GITHUB_SHA" > "evidence-$ARCH.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: evidence-${{ matrix.arch }}
+          path: evidence-${{ matrix.arch }}.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  evidence:
+    needs: [plan, assemble, certify]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.evidence.outputs.digest }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: evidence-*
+          merge-multiple: true
+          path: evidence
+      - id: evidence
+        env:
+          DIGEST: ${{ needs.assemble.outputs.digest }}
+          REVISION: ${{ needs.plan.outputs.sha }}
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            grep -Fx "architecture=$arch" "evidence/evidence-$arch.txt"
+            grep -Fx "image=$DIGEST" "evidence/evidence-$arch.txt"
+            grep -Fx "source=$REVISION" "evidence/evidence-$arch.txt"
+            grep -Fx 'checks=lens-cpu,smoke,trivy' "evidence/evidence-$arch.txt"
+          done
+          cat evidence/evidence-amd64.txt evidence/evidence-arm64.txt > release-evidence.txt
+          echo "digest=$(sha256sum release-evidence.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          cat release-evidence.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: release-evidence
+          path: release-evidence.txt
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: inputs.publish
+    needs: [plan, assemble, certify, evidence]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    outputs:
+      digest: ${{ needs.assemble.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-candidate
+          path: dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-evidence
+          path: dist
+      - name: Recheck the certified bytes
+        env:
+          DIGEST: ${{ needs.assemble.outputs.digest }}
+          SUMS_DIGEST: ${{ needs.assemble.outputs.sums_digest }}
+          EVIDENCE_DIGEST: ${{ needs.evidence.outputs.digest }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          REVISION: ${{ needs.plan.outputs.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$VERSION" != 0.0.0
+          remote_tag=$(git ls-remote origin "refs/tags/v$VERSION^{}")
+          test "$remote_tag" = "$(printf '%s\trefs/tags/v%s^{}' "$REVISION" "$VERSION")"
+          echo "$SUMS_DIGEST  dist/SHA256SUMS" | sha256sum -c -
+          echo "$EVIDENCE_DIGEST  dist/release-evidence.txt" | sha256sum -c -
+          (cd dist && sha256sum -c SHA256SUMS)
+          tar -xf dist/image.tar
+          python3 scripts/release_oci.py verify image "$DIGEST"
+          set +e
+          response=$(gh api -i "repos/iokaio/munarium-lens/releases/tags/v$VERSION" 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            echo 'Release already exists' >&2
+            exit 1
+          fi
+          if ! grep -qE '^HTTP/[^ ]+ 404([[:space:]]|$)' <<< "$response"; then
+            echo 'Could not determine whether the release already exists' >&2
+            exit 1
+          fi
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
+        with:
+          cosign-release: v2.6.0
+      - name: Push the certified index and sign assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          DIGEST: ${{ needs.assemble.outputs.digest }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y skopeo
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          skopeo copy --all --preserve-digests --digestfile pushed.digest oci:image:release "docker://ghcr.io/iokaio/munarium-lens:$VERSION"
+          test "$(cat pushed.digest)" = "$DIGEST"
+          cosign sign --yes "ghcr.io/iokaio/munarium-lens@$DIGEST"
+          for arch in amd64 arm64; do
+            cosign sign-blob --yes --bundle "dist/munarium-lens-linux-$arch.sigstore.json" "dist/munarium-lens-linux-$arch"
+          done
+      - id: binary_attestation
+        uses: actions/attest-build-provenance@62fc1d596301d0ab9914e1fec14dc5c8d93f65cd # v3.2.0
+        with:
+          subject-path: |
+            dist/munarium-lens-linux-amd64
+            dist/munarium-lens-linux-arm64
+      - uses: actions/attest-build-provenance@62fc1d596301d0ab9914e1fec14dc5c8d93f65cd # v3.2.0
+        with:
+          subject-name: ghcr.io/iokaio/munarium-lens
+          subject-digest: ${{ needs.assemble.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          ATTESTATION: ${{ steps.binary_attestation.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$ATTESTATION" dist/provenance.intoto.jsonl
+          gh release create "v$VERSION" --verify-tag --draft --title "Lens $VERSION" --notes 'Maintainer: review the evidence and write release notes before publishing this draft.' dist/SHA256SUMS dist/munarium-lens-linux-amd64 dist/munarium-lens-linux-arm64 dist/munarium-lens-linux-amd64.sigstore.json dist/munarium-lens-linux-arm64.sigstore.json dist/provenance.intoto.jsonl dist/release-evidence.txt
+
+  verify-pulled:
+    if: inputs.publish
+    needs: [publish, plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
+        with:
+          cosign-release: v2.6.0
+      - name: Verify signature and run the pulled image
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/iokaio/munarium-lens@$DIGEST"
+          cosign verify --certificate-identity 'https://github.com/iokaio/munarium-lens/.github/workflows/release.yml@refs/heads/main' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' "$image"
+          docker pull "$image"
+          docker run -d --name lens-pulled --network host -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 "$image"
+          trap 'docker rm -f lens-pulled >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null

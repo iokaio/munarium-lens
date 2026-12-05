@@ -5,11 +5,12 @@ on:
     branches: [main]
   pull_request:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   lens-cpu:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,6 +28,8 @@ jobs:
   # test downloads weights or reaches a real host: the fetcher's tests
   # resolve only 127.0.0.1, and the real-weight test is #[ignore]d.
   lens-features:
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
