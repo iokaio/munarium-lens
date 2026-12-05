@@ -165,6 +165,18 @@ fn encode_segment(segment: &str) -> String {
 // Each publisher revision is paired with a checked-in manifest.
 fn gte_pin(bundle: &str, revision: &str) -> Option<(&'static str, &'static [u8])> {
     match (bundle, revision) {
+        ("gte-modernbert-base-int8", "e7f32e3c00f91d699e8c43b53106206bcc72bb22") => Some((
+            "gte-modernbert-base",
+            include_bytes!("../docs/design/gte-manifests/gte-modernbert-base-int8.json"),
+        )),
+        ("gte-reranker-modernbert-base-int8", "f7481e6055501a30fb19d090657df9ec1f79ab2c") => {
+            Some((
+                "gte-reranker-modernbert-base",
+                include_bytes!(
+                    "../docs/design/gte-manifests/gte-reranker-modernbert-base-int8.json"
+                ),
+            ))
+        }
         ("gte-modernbert-base-f16", "e7f32e3c00f91d699e8c43b53106206bcc72bb22") => Some((
             "gte-modernbert-base",
             include_bytes!("../docs/design/gte-manifests/gte-modernbert-base-f16.json"),
@@ -1398,18 +1410,38 @@ pub(crate) mod tests {
                 "gte-reranker-modernbert-base-f16",
                 "f7481e6055501a30fb19d090657df9ec1f79ab2c",
             ),
+            (
+                "gte-modernbert-base-int8",
+                "e7f32e3c00f91d699e8c43b53106206bcc72bb22",
+            ),
+            (
+                "gte-reranker-modernbert-base-int8",
+                "f7481e6055501a30fb19d090657df9ec1f79ab2c",
+            ),
         ] {
             let (_, bytes) = gte_pin(bundle, revision).unwrap();
             assert!(manifest::parse(bytes, &manifest::sha256(bytes)).is_ok());
+            let json: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+            let int8 = bundle.ends_with("-int8");
+            let model_path = if int8 {
+                "onnx/model_int8.onnx"
+            } else {
+                "onnx/model_fp16.onnx"
+            };
+            assert_eq!(json["served_model"], bundle);
+            assert_eq!(json["precision"], if int8 { "int8" } else { "f16" });
+            let files = json["files"].as_array().unwrap();
+            assert_eq!(
+                files
+                    .iter()
+                    .filter(|file| file["path"] == model_path)
+                    .count(),
+                1
+            );
             assert!(
-                file_url(
-                    Source::HuggingFace,
-                    revision,
-                    bundle,
-                    "onnx/model_fp16.onnx"
-                )
-                .unwrap()
-                .contains("Alibaba-NLP")
+                file_url(Source::HuggingFace, revision, bundle, model_path)
+                    .unwrap()
+                    .contains("Alibaba-NLP")
             );
         }
     }

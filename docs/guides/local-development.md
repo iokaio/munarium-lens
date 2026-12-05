@@ -97,6 +97,16 @@ No instructions are added; Server must send plain query and passage text.
 The embedder uses CLS pooling followed by L2 normalization. The reranker
 returns its raw logit, with higher scores indicating relevance.
 
+The accepted next runtime selects INT8 on CPU and FP16 on CUDA. Separate
+INT8 manifests and fetch pins are available for preparation, but the current
+tract backend cannot yet serve them and still uses CPU FP16. CUDA requests
+continue to fail readiness until the `ort` backend is implemented.
+The preparatory INT8 manifest SHA-256 values are
+`d38cf053382984c960f6a84f682aa459874bb0c16b6b2ee07b29e5f35b4bcfec`
+for `gte-modernbert-base-int8` and
+`bf99621dd98dfe9295b3d630c7dbe9b1905e4d23b93ed367e9c391a071f02174`
+for `gte-reranker-modernbert-base-int8`.
+
 Both configs permit 8,192 positions. `LENS_MAX_INPUT_TOKENS` defaults to 512,
 and a value above the model's limit prevents loading. Embedding input over
 that limit is refused. Rerank pairs are truncated at the configured limit
