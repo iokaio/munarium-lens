@@ -177,7 +177,10 @@ separate directories, copy the checked-in manifest to each directory as
 `lens-manifest.json`, and configure `LENS_*_ARTIFACTS` and its digest. Lens
 checks every listed file before loading. The ignored real-weight test uses
 `LENS_GTE_TEST_DIR` pointing at a directory containing `gte-embedding` and
-`gte-reranker` subdirectories with those manifests and files.
+`gte-reranker` subdirectories with the INT8 manifests and files. Place the
+verified native library beside the test executable as well. The test requires
+embedding cosine above 0.95 versus FP32 and reranker logit agreement within
+0.02 of the recorded INT8 reference.
 
 The Dockerfile's default image includes `gte`; `--build-arg LENS_FEATURES=fetch`
 adds the fetcher. No image contains weights. The default listener and stages
