@@ -4,20 +4,10 @@
 # LENS-1 image: a static musl binary on distroless. No variant contains model
 # weights. LENS_FEATURES selects the variant; nothing else is accepted:
 #
-#   ""             Reference image (default): the deterministic reference
-#                  backend only, which is not a retrieval model. No model
-#                  runtime, tokenizer, HTTP client or TLS stack.
-#   "qwen3,fetch"  Model image: the Candle CPU backend and the fetcher. At
-#                  startup it downloads the pinned bundles into a writable
-#                  cache volume at /var/cache/lens, only from the fixed
-#                  Hugging Face repository iokaio/munarium-lens-models, or
-#                  from the fixed GitHub release backup if that fails,
-#                  directly or through an HTTPS_PROXY CONNECT tunnel. With
-#                  read-only bundles mounted and no bundle settings it makes
-#                  no connection.
-#
-# There is no image of the qwen3 feature without the fetcher. The qwen3
-# cargo feature itself remains for builds and tests.
+#   ""             Default image: reference and ModernBERT cross-encoder.
+#   "qwen3,fetch"  Adds the Qwen3 backend and verified bundle fetcher.
+# No image contains weights. Model bundles must be supplied by the operator
+# or fetched with the optional fetcher.
 #
 # Both stages are disabled and the listener is loopback-only unless the
 # operator configures them at run time. Without bundle settings no variant
@@ -36,6 +26,7 @@ ARG LENS_FEATURES=""
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY src ./src
+COPY docs/design/reranker-eval-manifests/gte-reranker-modernbert-base-f32.lens-manifest.json ./docs/design/reranker-eval-manifests/
 RUN case "$LENS_FEATURES" in \
       "" | qwen3,fetch) ;; \
       *) echo "LENS_FEATURES must be empty or qwen3,fetch" >&2; exit 1 ;; \
@@ -50,8 +41,8 @@ ARG LENS_FEATURES=""
 LABEL org.opencontainers.image.source="https://github.com/iokaio/munarium-lens" \
       org.opencontainers.image.revision=$SOURCE_REVISION \
       org.opencontainers.image.licenses="Apache-2.0" \
-      org.opencontainers.image.title="Munarium Lens (${LENS_FEATURES:-reference backend})" \
-      org.opencontainers.image.description="Munarium Lens, cargo features: ${LENS_FEATURES:-none}. Two images exist: the default reference image, which serves only the deterministic reference backend (not a retrieval model) and has no HTTP client, and the qwen3,fetch model image. No image contains model weights. The model image downloads pinned bundles only from the fixed Munarium Hugging Face repository or its GitHub release backup, optionally through an HTTPS_PROXY CONNECT tunnel."
+      org.opencontainers.image.title="Munarium Lens (${LENS_FEATURES:-cross-encoder})" \
+      org.opencontainers.image.description="Munarium Lens, default cross-encoder runtime; optional features: ${LENS_FEATURES:-none}. Images contain no model weights. The fetch variant downloads pinned bundles from fixed sources."
 COPY --from=builder /out/munarium-lens /munarium-lens
 # An empty cache directory owned by the runtime user, so a named volume
 # mounted here starts writable. With a read-only root filesystem, mount a

@@ -19,7 +19,7 @@ pub enum StageBackend {
     /// build with the `qwen3` feature.
     #[cfg(feature = "qwen3")]
     Qwen3,
-    /// A compact cross-encoder reranker (DeBERTa-v2, ModernBERT or BERT
+    /// A compact cross-encoder reranker (DeBERTa-v2 or ModernBERT
     /// sequence classifier) on Candle, CPU. Reranking only; present only in a
     /// build with the `cross-encoder` feature.
     #[cfg(feature = "cross-encoder")]

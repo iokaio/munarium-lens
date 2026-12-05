@@ -162,6 +162,14 @@ fn encode_segment(segment: &str) -> String {
     encoded
 }
 
+// The upstream repository does not carry a Lens manifest. Keep the reviewed
+// manifest in the binary and fetch its listed bytes only at this fixed pin.
+const GTE_BUNDLE: &str = "gte-reranker-modernbert-base-f32";
+const GTE_REVISION: &str = "f7481e6055501a30fb19d090657df9ec1f79ab2c";
+const GTE_MANIFEST: &[u8] = include_bytes!(
+    "../docs/design/reranker-eval-manifests/gte-reranker-modernbert-base-f32.lens-manifest.json"
+);
+
 /// The URL of one bundle file at `source`, or `None` when the source cannot
 /// address it: an invalid bundle name or revision, or a nested path for the
 /// GitHub backup, whose release assets are flat.
@@ -184,6 +192,12 @@ pub fn file_url(source: Source, revision: &str, bundle: &str, path: &str) -> Opt
         .iter()
         .map(|segment| encode_segment(segment))
         .collect();
+    if matches!(source, Source::HuggingFace) && bundle == GTE_BUNDLE && revision == GTE_REVISION {
+        return Some(format!(
+            "https://huggingface.co/Alibaba-NLP/gte-reranker-modernbert-base/resolve/{revision}/{}",
+            encoded.join("/")
+        ));
+    }
     let base = source.request_base();
     match source {
         Source::HuggingFace => Some(format!(
@@ -601,6 +615,16 @@ impl<'a> Fetcher<'a> {
 
     /// Download the manifest from `source` and require the pinned digest.
     fn manifest(&self, source: Source, pin: &Pin) -> Result<Vec<u8>, FetchError> {
+        if matches!(source, Source::HuggingFace)
+            && pin.bundle == GTE_BUNDLE
+            && pin.revision == GTE_REVISION
+        {
+            return if manifest::sha256(GTE_MANIFEST) == pin.manifest_sha256 {
+                Ok(GTE_MANIFEST.to_vec())
+            } else {
+                Err(FetchError::ManifestDigestMismatch)
+            };
+        }
         let url = file_url(source, &pin.revision, &pin.bundle, MANIFEST_FILE)
             .ok_or(FetchError::UnsupportedPath)?;
         let deadline = Instant::now() + self.file_timeout;
@@ -1353,6 +1377,29 @@ pub(crate) mod tests {
                 let _ = relay.join();
             }
         }
+    }
+
+    #[test]
+    fn gte_uses_the_embedded_manifest_and_exact_upstream_revision() {
+        let digest = manifest::sha256(GTE_MANIFEST);
+        assert!(manifest::parse(GTE_MANIFEST, &digest).is_ok());
+        let url = file_url(Source::HuggingFace, GTE_REVISION, GTE_BUNDLE, "config.json").unwrap();
+        assert_eq!(
+            url,
+            format!(
+                "https://huggingface.co/Alibaba-NLP/gte-reranker-modernbert-base/resolve/{GTE_REVISION}/config.json"
+            )
+        );
+        assert!(
+            !file_url(
+                Source::HuggingFace,
+                "0000000000000000000000000000000000000000",
+                GTE_BUNDLE,
+                "config.json"
+            )
+            .unwrap()
+            .contains("Alibaba-NLP")
+        );
     }
 
     // ---- A synthetic bundle ------------------------------------------------

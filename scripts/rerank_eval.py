@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
 """CPU-indicative pilot: score fixed BM25 candidate lists with Lens rerankers.
 
 Reads the public I3 pilot fixture and the Server repository files it selects
@@ -18,8 +19,8 @@ Protocols:
           quality comparison. It exercises long inputs and per-model truncation.
 
 Usage (Windows or Linux; the binary needs the `qwen3,cross-encoder` features):
-  python scripts/rerank_eval.py --server-repo D:/code/Github/munarium \
-      --binary target/release/munarium-lens --models D:/lens-reranker-eval-models/bundles \
+  python scripts/rerank_eval.py --server-repo <server-checkout> \
+      --binary target/release/munarium-lens --models <bundle-directory> \
       --out results.json
 
 The fixture and bundles stay outside this repository. Only synthetic or public
@@ -50,7 +51,6 @@ ARMS = [
     ("qwen3-reranker-0.6b-f32", "qwen3-reranker-0.6b-f32", "qwen3", 4096),
     ("mxbai-rerank-xsmall-v1-f32", "mxbai-rerank-xsmall-v1-f32", "cross-encoder", 512),
     ("gte-reranker-modernbert-base-f32", "gte-reranker-modernbert-base-f32", "cross-encoder", 4096),
-    ("ms-marco-minilm-l6-v2-f32", "ms-marco-minilm-l6-v2-f32", "cross-encoder", 512),
 ]
 
 

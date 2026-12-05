@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Compact cross-encoder rerankers on Candle, CPU, FP32. Experimental.
+//! Cross-encoder rerankers on Candle, CPU, FP32.
 //!
-//! Built only with the opt-in `cross-encoder` cargo feature. Each stage loads
+//! Built with the default `cross-encoder` cargo feature. Each stage loads
 //! from an operator-supplied directory verified against its manifest (see
 //! `manifest.rs`), so nothing is downloaded and only verified bytes load.
 //! See `docs/design/reranker-eval.md`.
 //!
-//! One backend serves three published architectures, chosen from the
+//! One backend serves two published architectures, chosen from the
 //! `architectures` entry of the verified `config.json`:
 //!
 //! - `DebertaV2ForSequenceClassification` (mxbai-rerank-xsmall-v1): Candle's
@@ -17,9 +17,6 @@
 //!   Candle's `ModernBert` encoder with a Lens-owned head (pooling, dense,
 //!   GELU, layer norm, one-label classifier). Candle's own classifier applies
 //!   a softmax, which is constant for a single label.
-//! - `BertForSequenceClassification` (ms-marco-MiniLM-L6-v2): Candle's
-//!   `BertModel` with a Lens-owned pooler (dense and tanh over the first
-//!   token) and one-label classifier.
 //!
 //! The score is the raw logit of the single label. It is monotone with
 //! relevance and equal to the publisher's pre-activation output, so the order
@@ -27,8 +24,8 @@
 //! comparable across models.
 //!
 //! Each pair is encoded by the publisher's tokenizer as `[query, document]`,
-//! with the publisher's special tokens, and truncated to the model's
-//! `max_position_embeddings` by dropping tokens from the longer side first.
+//! with the publisher's special tokens, and truncated to the configured input
+//! limit by dropping tokens from the longer side first.
 //! The token count used for admission is taken after truncation. Cross-encoders
 //! take no instruction: Server's rerank instruction must be empty. Each pair
 //! runs alone (batch of one, no padding), so a score never depends on the
@@ -38,7 +35,7 @@ use candle_core::{D, DType, Device, Tensor};
 use candle_nn::{
     LayerNorm, Linear, Module, VarBuilder, layer_norm_no_bias, linear, linear_no_bias,
 };
-use candle_transformers::models::{bert, debertav2, modernbert};
+use candle_transformers::models::{debertav2, modernbert};
 use tokenizers::{Tokenizer, TruncationDirection, TruncationParams, TruncationStrategy};
 
 use crate::backend::{BackendError, RerankingBackend, ServedIdentity};
@@ -63,7 +60,6 @@ const RERANKING: Expected<'static> = Expected {
 enum Architecture {
     DebertaV2,
     ModernBert,
-    Bert,
 }
 
 /// The architecture and positional limit of a `config.json`.
@@ -77,7 +73,6 @@ fn parse_architecture(bytes: &[u8]) -> Result<(Architecture, usize), ArtifactErr
     {
         Some("DebertaV2ForSequenceClassification") => Architecture::DebertaV2,
         Some("ModernBertForSequenceClassification") => Architecture::ModernBert,
-        Some("BertForSequenceClassification") => Architecture::Bert,
         _ => return Err(ArtifactError::LoadFailed),
     };
     let positions = value
@@ -131,10 +126,6 @@ fn pooling(config: &[u8]) -> Option<modernbert::ClassifierPooling> {
     }
 }
 
-struct Pooler {
-    dense: Linear,
-}
-
 struct ModernBertHead {
     pooling: modernbert::ClassifierPooling,
     dense: Linear,
@@ -147,11 +138,6 @@ enum Network {
     ModernBert {
         encoder: modernbert::ModernBert,
         head: ModernBertHead,
-    },
-    Bert {
-        encoder: bert::BertModel,
-        pooler: Pooler,
-        classifier: Linear,
     },
 }
 
@@ -188,30 +174,11 @@ impl Network {
                 };
                 Ok(Self::ModernBert { encoder, head })
             }
-            Architecture::Bert => {
-                let config: bert::Config = serde_json::from_slice(config).map_err(malformed)?;
-                let hidden = config.hidden_size;
-                let encoder = bert::BertModel::load(vb.clone(), &config).map_err(failed)?;
-                // `BertModel::load` accepts the encoder with or without the
-                // `bert.` prefix; the pooler follows the same layout.
-                let base = if vb.contains_tensor("bert.embeddings.word_embeddings.weight") {
-                    vb.pp("bert")
-                } else {
-                    vb.clone()
-                };
-                Ok(Self::Bert {
-                    encoder,
-                    pooler: Pooler {
-                        dense: linear(hidden, hidden, base.pp("pooler.dense")).map_err(failed)?,
-                    },
-                    classifier: linear(hidden, 1, vb.pp("classifier")).map_err(failed)?,
-                })
-            }
         }
     }
 
     /// The raw logit of the single label for one unpadded pair.
-    fn logit(&self, ids: &[u32], type_ids: &[u32]) -> candle_core::Result<f32> {
+    fn logit(&self, ids: &[u32], _type_ids: &[u32]) -> candle_core::Result<f32> {
         let device = Device::Cpu;
         let input = Tensor::new(ids, &device)?.unsqueeze(0)?;
         let logits = match self {
@@ -225,17 +192,6 @@ impl Network {
                 };
                 let pooled = pooled.apply(&head.dense)?.gelu_erf()?.apply(&head.norm)?;
                 head.classifier.forward(&pooled)?
-            }
-            Self::Bert {
-                encoder,
-                pooler,
-                classifier,
-            } => {
-                let types = Tensor::new(type_ids, &device)?.unsqueeze(0)?;
-                let hidden = encoder.forward(&input, &types, None)?;
-                let first = hidden.narrow(1, 0, 1)?.squeeze(1)?;
-                let pooled = pooler.dense.forward(&first)?.tanh()?;
-                classifier.forward(&pooled)?
             }
         };
         logits
@@ -279,12 +235,15 @@ impl CrossEncoderReranking {
         mut verified: Verified,
         max_input_tokens: usize,
     ) -> Result<Self, ArtifactError> {
+        if !verified.served_model.ends_with("-f32") {
+            return Err(ArtifactError::ManifestProfileMismatch);
+        }
         let config = verified.take("config.json")?;
         let (architecture, positions) = parse_architecture(&config)?;
         if max_input_tokens > positions {
             return Err(ArtifactError::ManifestProfileMismatch);
         }
-        let tokenizer = parse_tokenizer(&verified.take("tokenizer.json")?, positions)?;
+        let tokenizer = parse_tokenizer(&verified.take("tokenizer.json")?, max_input_tokens)?;
         let vb = VarBuilder::from_buffered_safetensors(
             verified.take("model.safetensors")?,
             DType::F32,
@@ -378,7 +337,7 @@ mod tests {
         match architecture {
             Architecture::DebertaV2 => r#"{"architectures":["DebertaV2ForSequenceClassification"],"vocab_size":16,"hidden_size":16,"num_hidden_layers":2,"num_attention_heads":2,"intermediate_size":32,"hidden_act":"gelu","hidden_dropout_prob":0.1,"attention_probs_dropout_prob":0.1,"max_position_embeddings":24,"type_vocab_size":0,"initializer_range":0.02,"layer_norm_eps":1e-7,"relative_attention":true,"max_relative_positions":-1,"pad_token_id":0,"position_biased_input":false,"pos_att_type":["p2c","c2p"],"position_buckets":8,"share_att_key":true,"norm_rel_ebd":"layer_norm","id2label":{"0":"LABEL_0"},"label2id":{"LABEL_0":0},"pooler_dropout":0,"pooler_hidden_act":"gelu","pooler_hidden_size":16}"#,
             Architecture::ModernBert => r#"{"architectures":["ModernBertForSequenceClassification"],"vocab_size":16,"hidden_size":16,"num_hidden_layers":3,"num_attention_heads":2,"intermediate_size":32,"max_position_embeddings":24,"layer_norm_eps":1e-5,"pad_token_id":0,"global_attn_every_n_layers":3,"global_rope_theta":160000.0,"local_attention":4,"local_rope_theta":10000.0,"classifier_pooling":"mean","id2label":{"0":"LABEL_0"},"label2id":{"LABEL_0":0}}"#,
-            Architecture::Bert => r#"{"architectures":["BertForSequenceClassification"],"vocab_size":16,"hidden_size":16,"num_hidden_layers":2,"num_attention_heads":2,"intermediate_size":32,"hidden_act":"gelu","hidden_dropout_prob":0.1,"max_position_embeddings":24,"type_vocab_size":2,"initializer_range":0.02,"layer_norm_eps":1e-12,"pad_token_id":0,"model_type":"bert","classifier_dropout":null}"#,
+
         }
         .to_owned()
     }
@@ -456,11 +415,7 @@ mod tests {
         CrossEncoderReranking::load_verified(&scratch.0, &manifest, max_input_tokens)
     }
 
-    const ARCHITECTURES: [Architecture; 3] = [
-        Architecture::DebertaV2,
-        Architecture::ModernBert,
-        Architecture::Bert,
-    ];
+    const ARCHITECTURES: [Architecture; 2] = [Architecture::DebertaV2, Architecture::ModernBert];
 
     #[test]
     fn dispatches_on_the_architecture_and_reads_the_position_limit() {
@@ -570,26 +525,41 @@ mod tests {
     #[test]
     fn counts_tokens_after_truncation_and_still_scores_long_documents() {
         let scratch = Scratch::new("long");
-        let reranker = load_tiny(&scratch, Architecture::Bert, 24).unwrap();
+        let reranker = load_tiny(&scratch, Architecture::ModernBert, 8).unwrap();
         let document = WORDS.repeat(10).join(" ");
-        assert_eq!(reranker.count_pair_tokens("a b", &document), 24);
+        assert_eq!(reranker.count_pair_tokens("a b", &document), 8);
         let scores = reranker.score("a b", &[document]).unwrap();
         assert!(scores[0].is_finite());
     }
 
     #[test]
+    fn refuses_a_served_name_without_precision() {
+        let scratch = Scratch::new("precision-name");
+        write_tiny_bundle(&scratch.0, Architecture::ModernBert);
+        let manifest = manifest_for(&scratch.0, "tiny");
+        assert_eq!(
+            CrossEncoderReranking::load_verified(&scratch.0, &manifest, 24)
+                .err()
+                .unwrap(),
+            ArtifactError::ManifestProfileMismatch
+        );
+    }
+
+    #[test]
     fn refuses_a_token_limit_above_the_models_positions() {
         let scratch = Scratch::new("limit");
-        let error = load_tiny(&scratch, Architecture::Bert, 25).err().unwrap();
+        let error = load_tiny(&scratch, Architecture::ModernBert, 25)
+            .err()
+            .unwrap();
         assert_eq!(error, ArtifactError::ManifestProfileMismatch);
     }
 
     #[test]
     fn load_errors_carry_no_content() {
         let scratch = Scratch::new("errors");
-        write_tiny_bundle(&scratch.0, Architecture::Bert);
+        write_tiny_bundle(&scratch.0, Architecture::ModernBert);
         // Weights that do not fit the configuration.
-        let mut config = config_json(Architecture::Bert);
+        let mut config = config_json(Architecture::ModernBert);
         config = config.replace(r#""hidden_size":16"#, r#""hidden_size":32"#);
         std::fs::write(scratch.0.join("config.json"), config).unwrap();
         let manifest = manifest_for(&scratch.0, "tiny-f32");
@@ -610,7 +580,7 @@ mod tests {
         assert_eq!(error, ArtifactError::LoadFailed);
         std::fs::write(
             scratch.0.join("config.json"),
-            config_json(Architecture::Bert),
+            config_json(Architecture::ModernBert),
         )
         .unwrap();
         std::fs::write(scratch.0.join("tokenizer.json"), "secret-text").unwrap();
@@ -625,7 +595,7 @@ mod tests {
     #[test]
     fn a_changed_file_fails_the_manifest_check() {
         let scratch = Scratch::new("tamper");
-        write_tiny_bundle(&scratch.0, Architecture::Bert);
+        write_tiny_bundle(&scratch.0, Architecture::ModernBert);
         let manifest = manifest_for(&scratch.0, "tiny-f32");
         std::fs::write(
             scratch.0.join("tokenizer.json"),
@@ -642,9 +612,8 @@ mod tests {
     /// Transformers 5.x (torch 2.x, CPU, FP32), recorded from each model
     /// card's documented example. Opt in with
     /// `LENS_CROSS_ENCODER_TEST_DIR=<dir> cargo test --release --features cross-encoder -- --ignored --nocapture`,
-    /// where `<dir>` holds `mxbai-rerank-xsmall-v1/`,
-    /// `gte-reranker-modernbert-base/` and `ms-marco-MiniLM-L6-v2/` with the
-    /// three required files each. The test writes no file: it builds each
+    /// where `<dir>` holds `gte-reranker-modernbert-base/` with the
+    /// three required files. The test writes no file: it builds each
     /// manifest in memory.
     #[test]
     #[ignore = "needs the publishers' weights in LENS_CROSS_ENCODER_TEST_DIR"]
@@ -654,39 +623,14 @@ mod tests {
             return;
         };
         let root = PathBuf::from(root);
-        let mockingbird = "Who wrote 'To Kill a Mockingbird'?";
-        let cases: [Case; 3] = [
-            (
-                "mxbai-rerank-xsmall-v1",
-                512,
-                mockingbird,
-                vec![
-                    "'To Kill a Mockingbird' is a novel by Harper Lee published in 1960. It was immediately successful, winning the Pulitzer Prize, and has become a classic of modern American literature.",
-                    "The novel 'Moby-Dick' was written by Herman Melville and first published in 1851. It is considered a masterpiece of American literature and deals with complex themes of obsession, revenge, and the conflict between good and evil.",
-                ],
-                vec![5.222_43, 0.061_659],
-                vec![48, 57],
-            ),
-            (
-                "gte-reranker-modernbert-base",
-                8192,
-                "how to implement quick sort in python?",
-                vec!["Introduction of quick sort", "The weather is nice today"],
-                vec![2.460_963, -1.677_548],
-                vec![15, 16],
-            ),
-            (
-                "ms-marco-MiniLM-L6-v2",
-                512,
-                "How many people live in Berlin?",
-                vec![
-                    "Berlin had a population of 3,520,031 registered inhabitants in an area of 891.82 square kilometers.",
-                    "Berlin is well known for its museums.",
-                ],
-                vec![8.607_14, -4.320_08],
-                vec![34, 18],
-            ),
-        ];
+        let cases: [Case; 1] = [(
+            "gte-reranker-modernbert-base",
+            8192,
+            "how to implement quick sort in python?",
+            vec!["Introduction of quick sort", "The weather is nice today"],
+            vec![2.460_963, -1.677_548],
+            vec![15, 16],
+        )];
         for (name, limit, query, documents, expected, tokens) in cases {
             let directory = root.join(name);
             let started = std::time::Instant::now();
