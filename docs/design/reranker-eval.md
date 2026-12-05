@@ -277,6 +277,23 @@ achieved **0.90465 docs / 0.91796 code**, compared with FP32 **0.90528 docs /
 both exports. These authored inputs are not held out; this is a CPU-indicative
 pilot, not production qualification.
 
+## ONNX Runtime 1.31 CPU precision comparison
+
+On the same Windows CPU, separate Python ONNX Runtime 1.31.0 processes ran
+one fixed short synthetic input per stage, one warm-up and ten timed runs.
+The table reports nearest-rank p95 and the process peak working set; loads
+may benefit from the OS file cache. This uses the Python distribution for the
+reference measurement, while Lens loads the verified Microsoft NuGet library.
+
+| Stage | Export | Load | p50 / p95 inference | Peak RSS |
+|---|---|---:|---:|---:|
+| Embedding | INT8 | 0.663 s | 10.28 / 14.04 ms | 262.4 MiB |
+| Embedding | FP16 | 1.150 s | 22.40 / 24.36 ms | 799.5 MiB |
+| Embedding | FP32 | 0.897 s | 20.26 / 21.97 ms | 795.4 MiB |
+| Reranking | INT8 | 0.758 s | 15.56 / 16.24 ms | 262.3 MiB |
+| Reranking | FP16 | 1.161 s | 29.47 / 31.38 ms | 803.1 MiB |
+| Reranking | FP32 | 1.021 s | 27.41 / 30.06 ms | 797.9 MiB |
+
 ## CUDA 13 FP16 indicative pilot, 5 December 2026
 
 On the workstation GTX 1650 Ti (4,096 MiB, Turing compute 7.5, driver
