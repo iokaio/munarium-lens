@@ -200,7 +200,11 @@ upcasting around operations;
 its [documentation](https://onnxruntime.ai/docs/performance/model-optimizations/float16.html)
 notes the CPU FP16 operator limitation. The two ONNX graphs ran without an
 unsupported-operator error in each runtime on this Windows CPU; Linux x86_64
-and ARM64 qualification remains separate.
+and ARM64 qualification remains separate. A Linux ARM64 musl cross-build of
+the `gte,fetch` graph linked and returned a liveness response under emulation.
+The experimental Zig cross-link omitted Rust's Cortex-A53 workaround flag and
+used Zig's startup object; it is not the native release build and did not run
+model inference. The release's native ARM build and runtime remain unverified.
 
 The same 70-query `chunk` fixture and BM25 candidates, scored by the Python
 ONNX Runtime FP16 probe using the evaluation harness's candidate and metric
