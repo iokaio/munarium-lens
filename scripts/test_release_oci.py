@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from release_oci import MANIFEST, assemble, encode, verify
+from release_oci import MANIFEST, assemble, encode, verify, verify_cuda
 
 
 def blob(root, data, media):
@@ -22,6 +22,22 @@ def platform(root, arch):
 
 
 class OciTest(unittest.TestCase):
+    def test_cuda_single_platform_and_digest(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name) / 'cuda'
+            platform(root, 'amd64')
+            index = json.loads((root / 'index.json').read_text())
+            index['manifests'][0]['annotations'] = {'org.opencontainers.image.ref.name': 'release'}
+            (root / 'index.json').write_text(json.dumps(index))
+            digest = verify_cuda(root)
+            self.assertEqual(verify_cuda(root, digest), digest)
+            with self.assertRaises(ValueError):
+                verify_cuda(root, 'sha256:' + '0' * 64)
+            index['manifests'][0]['annotations'] = {}
+            (root / 'index.json').write_text(json.dumps(index))
+            with self.assertRaises(ValueError):
+                verify_cuda(root)
+
     def test_assembly_and_tampering(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
