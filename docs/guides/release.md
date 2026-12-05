@@ -1,10 +1,34 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Releasing Lens
 
-Lens publishes the default Cargo feature set: the reference backend only. It
-is intended for protocol checks, not retrieval; model bundles are managed
-separately. The crate is not published. Version `0.0.0` may be rehearsed but
-cannot be published by this workflow.
+**Release is blocked.** The merged workflow still packages the previous Linux
+image and binaries, while the required ONNX Runtime backend and device-specific
+model serving are not implemented. A failing step prevents rehearsal and
+publication until the release artifacts below are implemented and verified.
+The instructions after this section describe the previous workflow and must be
+updated with the final artifact names and verification commands before the
+block is removed. The crate is not published.
+
+The target 1.5.1 release must provide:
+
+- CPU binaries for Linux x86_64, Linux arm64 and Windows x86_64, each packaged
+  with its pinned, SHA-256-verified ONNX Runtime native library. The CPU image
+  supports the Linux architectures. Model bundles are published separately.
+- A Linux x86_64 CUDA image built on a digest-pinned NVIDIA CUDA/cuDNN runtime
+  base, with the verified CUDA provider and its native-library notices. Bare
+  binary operators install the required CUDA 12 and cuDNN 9 versions themselves.
+- Separately verified INT8 and FP16 bundles for both gte models. `LENS_DEVICE`
+  defaults to `auto`: select CUDA FP16 only after provider registration and a
+  successful startup probe; otherwise select CPU INT8. Explicit CPU selects
+  INT8, and explicit CUDA fails readiness when unavailable. Device selection
+  precedes any model fetch. Neither precision is currently served.
+- Checksums, signatures, provenance, certification and pulled-image smoke
+  tests covering the actual CPU and CUDA artifacts, with Windows and native
+  Linux builds included. The CUDA build is compile-only on hosted CI; local
+  GPU and no-GPU Docker qualification is required separately.
+
+The previous workflow's `0.0.0` version may be rehearsed but cannot be
+published; the present release block applies to rehearsals as well.
 
 ## Before a run
 
