@@ -11,6 +11,7 @@ import sys
 DIGEST = re.compile(r"sha256:([0-9a-f]{64})\Z")
 INDEX = "application/vnd.oci.image.index.v1+json"
 MANIFEST = "application/vnd.oci.image.manifest.v1+json"
+SOURCE = 'https://github.com/iokaio/munarium-lens'
 
 
 def encode(value):
@@ -27,6 +28,22 @@ def read_blob(layout, descriptor):
     return data
 
 
+def verify_layer(layout, descriptor):
+    match = DIGEST.fullmatch(descriptor.get('digest', ''))
+    if not match:
+        raise ValueError('invalid digest')
+    expected_size = descriptor.get('size')
+    if not isinstance(expected_size, int) or expected_size < 0:
+        raise ValueError('invalid layer size')
+    digest, size = hashlib.sha256(), 0
+    with (layout / 'blobs' / 'sha256' / match[1]).open('rb') as stream:
+        while chunk := stream.read(1024 * 1024):
+            size += len(chunk)
+            digest.update(chunk)
+    if size != expected_size or digest.hexdigest() != match[1]:
+        raise ValueError('blob digest or size mismatch')
+
+
 def image_manifest(layout, descriptor, arch):
     if descriptor.get("mediaType") != MANIFEST:
         raise ValueError("expected an OCI image manifest")
@@ -36,8 +53,10 @@ def image_manifest(layout, descriptor, arch):
     config = json.loads(read_blob(layout, manifest["config"]))
     if config.get("os") != "linux" or config.get("architecture") != arch:
         raise ValueError("wrong image platform")
+    if config.get('config', {}).get('Labels', {}).get('org.opencontainers.image.source') != SOURCE:
+        raise ValueError('image source label does not link to the Lens repository')
     for layer in manifest["layers"]:
-        read_blob(layout, layer)
+        verify_layer(layout, layer)
     return manifest
 
 
@@ -50,6 +69,20 @@ def one_platform(layout, arch):
     image_manifest(layout, descriptor, arch)
     return {"mediaType": MANIFEST, "digest": descriptor["digest"], "size": descriptor["size"],
             "platform": {"os": "linux", "architecture": arch}}
+
+
+def verify_cuda(layout, expected=None):
+    root = json.loads((layout / 'index.json').read_bytes())
+    if root.get('schemaVersion') != 2 or len(root.get('manifests', [])) != 1:
+        raise ValueError('expected one CUDA image')
+    descriptor = root['manifests'][0]
+    digest = descriptor.get('digest', '')
+    if expected is not None and digest != expected:
+        raise ValueError('CUDA image digest mismatch')
+    if descriptor.get('annotations', {}).get('org.opencontainers.image.ref.name') != 'release':
+        raise ValueError('CUDA image reference mismatch')
+    image_manifest(layout, descriptor, 'amd64')
+    return digest
 
 
 def assemble(amd, arm, destination):
@@ -111,6 +144,12 @@ def main():
     elif len(sys.argv) == 4 and sys.argv[1] == "verify":
         verify(Path(sys.argv[2]), sys.argv[3])
         print("OCI layout verified")
+    elif len(sys.argv) in (3, 4) and sys.argv[1] == 'verify-cuda':
+        digest = verify_cuda(Path(sys.argv[2]), sys.argv[3] if len(sys.argv) == 4 else None)
+        print(digest)
+        if os.getenv('GITHUB_OUTPUT'):
+            with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+                out.write(f'cuda_digest={digest}\n')
     else:
         raise ValueError("usage: release_oci.py assemble AMD ARM OUT | verify LAYOUT DIGEST")
 

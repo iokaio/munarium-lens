@@ -7,10 +7,8 @@ local files and never downloads. Check the upstream revision and license
 yourself before writing a manifest; this tool does not verify them.
 
 Example:
-    python scripts/lens_manifest.py --stage embedding \\
-        --served-model qwen3-embedding-0.6b-f32-1024d \\
-        --repository Qwen/Qwen3-Embedding-0.6B \\
-        --revision 97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3 /srv/lens/embedding
+    python scripts/lens_manifest.py --stage embedding --served-model gte-modernbert-base-f16 \
+        --repository Alibaba-NLP/gte-modernbert-base --revision <commit> /srv/lens/embedding
 """
 
 import argparse
@@ -19,8 +17,9 @@ import json
 from pathlib import Path
 
 FORMAT = "munarium-lens-manifest/0"
-REQUIRED = ["config.json", "tokenizer.json", "model.safetensors"]
-DIMENSIONS = {"embedding": 1024, "reranking": None}
+REQUIRED = ["config.json", "tokenizer.json", "onnx/model_fp16.onnx"]
+DIMENSIONS = {"embedding": 768, "reranking": None}
+BACKENDS = ["gte"]
 
 
 def digest(path):
@@ -35,15 +34,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("directory", type=Path)
     parser.add_argument("--stage", choices=sorted(DIMENSIONS), required=True)
+    parser.add_argument("--backend", choices=BACKENDS, default="gte",
+                        help="backend that loads the directory (default: gte)")
     parser.add_argument("--served-model", required=True)
     parser.add_argument("--repository", required=True)
     parser.add_argument("--revision", required=True)
     parser.add_argument("--extra", action="append", default=[],
                         help="another relative file to verify, such as LICENSE")
     args = parser.parse_args()
-
     files = []
-    for name in REQUIRED + args.extra:
+    for name in REQUIRED + (["modules.json", "1_Pooling/config.json"] if args.stage == "embedding" else []) + args.extra:
         path = args.directory / name
         if path.is_symlink() or not path.is_file():
             parser.error(f"{name}: expected a regular file in the directory")
@@ -51,9 +51,9 @@ def main():
     manifest = {
         "format": FORMAT,
         "stage": args.stage,
-        "backend": "qwen3",
+        "backend": args.backend,
         "served_model": args.served_model,
-        "precision": "f32",
+        "precision": "f16",
     }
     if DIMENSIONS[args.stage] is not None:
         manifest["dimensions"] = DIMENSIONS[args.stage]

@@ -41,3 +41,6 @@ __pycache__/
 /private-corpus/
 /receipts-local/
 /scratch/
+
+# Verified native package supplied to local Docker builds
+/ort-package.nupkg

@@ -43,6 +43,8 @@ def command(*args):
 def main():
     version, publish = os.environ["VERSION"], os.environ["PUBLISH"]
     ref, sha = os.environ["GITHUB_REF"], os.environ["GITHUB_SHA"]
+    if ref != "refs/heads/main":
+        raise ValueError("dispatch must use main")
     # Validate before interpolating the version into a Git reference or API path.
     if not VERSION.fullmatch(version) or not SHA.fullmatch(sha):
         raise ValueError("invalid version or commit")

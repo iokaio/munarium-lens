@@ -56,4 +56,74 @@ class ReleaseWorkflowLintTest < Minitest::Test
       refute_empty check(doc)
     end
   end
+
+  def test_any_write_permission_needs_environment_and_publish_guard
+    %w[contents packages attestations id-token].each do |permission|
+      doc = workflow
+      doc['jobs']['unsafe'] = { 'permissions' => { permission => 'write' }, 'steps' => [] }
+      refute_empty check(doc), permission
+    end
+    doc = workflow
+    doc['jobs']['unsafe'] = { 'permissions' => 'write-all', 'steps' => [] }
+    refute_empty check(doc)
+  end
+
+  def test_nonstandard_secret_needs_environment_and_publish_guard
+    doc = workflow
+    doc['jobs']['unsafe'] = { 'steps' => [{ 'env' => { 'KEY' => '${{ secrets.OTHER }}' } }] }
+    refute_empty check(doc)
+    doc['jobs']['unsafe']['steps'][0]['env']['KEY'] = '${{ secrets.GITHUB_TOKEN }}'
+    assert_empty check(doc)
+    doc['jobs']['unsafe']['steps'][0]['env']['KEY'] = "${{ secrets['OTHER'] }}"
+    refute_empty check(doc)
+    doc['jobs']['unsafe']['steps'][0]['env']['KEY'] = "${{ secrets[inputs.name] }}"
+    refute_empty check(doc)
+  end
+
+  def test_privileged_job_needs_release_environment
+    doc = workflow
+    doc['jobs']['publish']['environment'] = 'other'
+    refute_empty check(doc)
+  end
+
+  def test_plan_allows_read_only_packages_without_publish_environment
+    doc = workflow
+    doc['jobs']['plan'] = { 'permissions' => { 'contents' => 'read', 'packages' => 'read' },
+                            'steps' => [{ 'env' => { 'GH_TOKEN' => '${{ github.token }}' } }] }
+    assert_empty check(doc)
+  end
+
+  def test_reconciled_workflow_uses_read_only_plan_and_anonymous_pull_checks
+    doc = YAML.safe_load_file('.github/workflows/release.yml', aliases: false)
+    plan = doc['jobs']['plan']
+    assert_equal 'read', plan['permissions']['packages']
+    package_step = plan['steps'].find { |step| step['name'] == 'Check release tags through GitHub Packages' }
+    assert_equal '${{ github.token }}', package_step['env']['GH_TOKEN']
+    refute_match(/docker\s+login/, ReleaseWorkflowLint.strings(plan).join(' '))
+    %w[verify-pulled verify-pulled-cuda].each do |name|
+      job = doc['jobs'][name]
+      assert_includes job['if'], "needs.publish.outputs.public == 'true'"
+      combined = ReleaseWorkflowLint.strings(job).join(' ')
+      refute_match(/docker\s+login|GH_TOKEN|github\.token|secrets\./i, combined)
+    end
+  end
+
+  def test_guard_can_be_conjoined_but_not_bypassed
+    doc = workflow
+    doc['jobs']['publish']['if'] = "inputs.publish && github.ref == 'refs/heads/main'"
+    assert_empty check(doc)
+    doc['jobs']['publish']['if'] = 'inputs.publish || true'
+    refute_empty check(doc)
+  end
+
+  def test_rejects_untrusted_expressions_in_run_and_with
+    ['inputs.version', "inputs['version']", 'github.event.issue.title', "github['event']", 'toJSON(github)'].each do |expression|
+      %w[run with].each do |field|
+        doc = workflow
+        value = "value ${{ #{expression} }}"
+        doc['jobs']['publish']['steps'] << { field => field == 'with' ? { 'key' => value } : value }
+        refute_empty check(doc), "#{field}: #{expression}"
+      end
+    end
+  end
 end

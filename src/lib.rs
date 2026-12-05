@@ -23,18 +23,18 @@ mod backend;
 mod config;
 #[cfg(feature = "fetch")]
 pub mod fetch;
-#[cfg(any(feature = "qwen3", feature = "fetch"))]
+#[cfg(feature = "gte")]
+mod gte;
+#[cfg(any(feature = "gte", feature = "fetch"))]
 mod manifest;
-#[cfg(feature = "qwen3")]
-mod qwen3;
 mod reference;
 mod service_auth;
 
 use admission::Admission;
 use backend::{BackendError, EmbeddingBackend, RerankHit, RerankingBackend, ServedIdentity};
 pub use config::{
-    Config, ConfigError, DEFAULT_FILE_TIMEOUT, FetchProxy, Limits, ModelCache, StageArtifacts,
-    StageBackend, StageBundle, valid_bundle_name, valid_revision,
+    Config, ConfigError, DEFAULT_FILE_TIMEOUT, Device, FetchProxy, Limits, ModelCache,
+    StageArtifacts, StageBackend, StageBundle, valid_bundle_name, valid_revision,
 };
 
 #[derive(Deserialize)]
@@ -143,14 +143,14 @@ fn valid_scores(scores: &[f32], count: usize) -> bool {
 }
 
 /// Log a content-free load failure category for a stage.
-#[cfg(feature = "qwen3")]
+#[cfg(feature = "gte")]
 fn load_failed(stage: &str, error: manifest::ArtifactError) {
     eprintln!("Lens {stage} stage did not load: {error}");
 }
 
 /// Whether a load failure means the local bundle is missing or damaged,
 /// so a configured startup fetch can repair it.
-#[cfg(all(feature = "qwen3", feature = "fetch"))]
+#[cfg(all(feature = "gte", feature = "fetch"))]
 fn refetchable(error: manifest::ArtifactError) -> bool {
     use manifest::ArtifactError as E;
     matches!(
@@ -165,7 +165,7 @@ fn refetchable(error: manifest::ArtifactError) -> bool {
 /// Load a model-backed stage. With a configured bundle whose local copy is
 /// missing or damaged, fetch it first; the fetched directory then passes the
 /// same verification as an operator-supplied one. Runs only at startup.
-#[cfg(feature = "qwen3")]
+#[cfg(feature = "gte")]
 fn load_stage<T>(
     stage: &str,
     config: &Config,
@@ -203,42 +203,99 @@ fn load_stage<T>(
     result.map_err(|error| load_failed(stage, error)).ok()
 }
 
-#[cfg(feature = "qwen3")]
-fn load_qwen3_embedding(config: &Config) -> Option<Arc<dyn EmbeddingBackend>> {
-    let artifacts = config.embedding_artifacts.as_ref()?;
-    let backend = load_stage(
-        "embedding",
-        config,
-        config.embedding_bundle.as_ref(),
-        artifacts,
-        || {
-            qwen3::Qwen3Embedding::load(
-                &artifacts.directory,
-                &artifacts.manifest_sha256,
-                config.limits.max_input_tokens,
-            )
+#[cfg(feature = "gte")]
+fn select_gte_bundle(
+    embedding: bool,
+    device: Device,
+    requested: &StageBundle,
+    artifacts: &StageArtifacts,
+    cache: &ModelCache,
+) -> Option<(StageBundle, StageArtifacts)> {
+    let cpu = gte::pin(embedding, Device::Cpu);
+    let cuda = gte::pin(embedding, Device::Cuda);
+    let original = if requested.bundle == cpu.0 {
+        cpu
+    } else if requested.bundle == cuda.0 {
+        cuda
+    } else {
+        return None;
+    };
+    if requested.revision != original.2 || artifacts.manifest_sha256 != manifest::sha256(original.1)
+    {
+        return None;
+    }
+    let selected = gte::pin(embedding, device);
+    Some((
+        StageBundle {
+            bundle: selected.0.to_owned(),
+            revision: selected.2.to_owned(),
         },
-    )?;
-    Some(Arc::new(backend))
+        StageArtifacts {
+            directory: cache.directory.join(selected.0),
+            manifest_sha256: manifest::sha256(selected.1),
+        },
+    ))
 }
 
-#[cfg(feature = "qwen3")]
-fn load_qwen3_reranking(config: &Config) -> Option<Arc<dyn RerankingBackend>> {
-    let artifacts = config.reranking_artifacts.as_ref()?;
-    let backend = load_stage(
-        "reranking",
+#[cfg(feature = "gte")]
+fn mounted_precision_matches(embedding: bool, device: Device, digest: &[u8; 32]) -> bool {
+    *digest == manifest::sha256(gte::pin(embedding, device).1)
+}
+
+#[cfg(feature = "gte")]
+fn load_gte(config: &Config, embedding: bool, device: Device) -> Option<Arc<gte::Gte>> {
+    let (stage, artifacts, bundle) = if embedding {
+        (
+            "embedding",
+            config.embedding_artifacts.as_ref()?,
+            config.embedding_bundle.as_ref(),
+        )
+    } else {
+        (
+            "reranking",
+            config.reranking_artifacts.as_ref()?,
+            config.reranking_bundle.as_ref(),
+        )
+    };
+    // A configured gte bundle identifies a model family. Resolve its pinned
+    // precision before attempting any local load or network fetch.
+    let mut selected_artifacts = artifacts.clone();
+    let mut selected_bundle = bundle.cloned();
+    if let Some(requested) = bundle {
+        let cache = config.model_cache.as_ref()?;
+        let (bundle, artifacts) =
+            select_gte_bundle(embedding, device, requested, artifacts, cache)?;
+        selected_artifacts = artifacts;
+        selected_bundle = Some(bundle);
+    } else if !mounted_precision_matches(embedding, device, &artifacts.manifest_sha256) {
+        let (device_name, precision) = if device == Device::Cpu {
+            ("cpu", "int8")
+        } else {
+            ("cuda", "f16")
+        };
+        eprintln!("Lens {stage} stage: {device_name} requires {precision} artifacts");
+        return None;
+    }
+    let model = load_stage(
+        stage,
         config,
-        config.reranking_bundle.as_ref(),
-        artifacts,
+        selected_bundle.as_ref(),
+        &selected_artifacts,
         || {
-            qwen3::Qwen3Reranking::load(
-                &artifacts.directory,
-                &artifacts.manifest_sha256,
+            gte::Gte::load(
+                &selected_artifacts.directory,
+                &selected_artifacts.manifest_sha256,
                 config.limits.max_input_tokens,
+                embedding,
+                device,
             )
         },
     )?;
-    Some(Arc::new(backend))
+    eprintln!(
+        "Lens {stage} precision: {}",
+        if device == Device::Cpu { "int8" } else { "f16" }
+    );
+    Some(Arc::new(model))
 }
 
 impl AppState {
@@ -246,6 +303,40 @@ impl AppState {
     /// the artifacts, so call this off the async runtime.
     fn from_config(config: &Config) -> Self {
         let limits = config.limits.clone();
+        #[cfg(feature = "gte")]
+        let selected_device = config.device.resolve(gte::cuda_usable);
+        #[cfg(not(feature = "gte"))]
+        let selected_device = config.device.resolve(|| false);
+        if selected_device.is_none() {
+            eprintln!("Lens device selection failed");
+            return Self {
+                embedding: if config.embedding == StageBackend::Disabled {
+                    StageState::Disabled
+                } else {
+                    StageState::Failed
+                },
+                reranking: if config.reranking == StageBackend::Disabled {
+                    StageState::Disabled
+                } else {
+                    StageState::Failed
+                },
+                limits,
+            };
+        }
+        let selected_device = selected_device.expect("selection was checked above");
+        eprintln!(
+            "Lens selected device: {}",
+            match selected_device {
+                Device::Cpu => "cpu",
+                Device::Cuda => "cuda",
+                Device::Auto => unreachable!("automatic device must be resolved"),
+            }
+        );
+        if selected_device == Device::Cuda {
+            eprintln!("Lens CUDA provider verified; ONNX Runtime may place graph nodes on CPU");
+        }
+        #[cfg(feature = "gte")]
+        let load_selected_gte = |embedding| load_gte(config, embedding, selected_device);
         let admission =
             || Admission::new(limits.max_in_flight, limits.max_queue, limits.queue_timeout);
         let embedding: Option<Arc<dyn EmbeddingBackend>> = match config.embedding {
@@ -253,8 +344,8 @@ impl AppState {
             StageBackend::Reference => Some(Arc::new(reference::ReferenceEmbedding::new(
                 config.reference_dimensions,
             ))),
-            #[cfg(feature = "qwen3")]
-            StageBackend::Qwen3 => load_qwen3_embedding(config),
+            #[cfg(feature = "gte")]
+            StageBackend::Gte => load_selected_gte(true).map(|x| x as Arc<dyn EmbeddingBackend>),
         };
         let embedding = match (config.embedding, embedding) {
             (StageBackend::Disabled, _) => StageState::Disabled,
@@ -267,8 +358,8 @@ impl AppState {
         let reranking: Option<Arc<dyn RerankingBackend>> = match config.reranking {
             StageBackend::Disabled => None,
             StageBackend::Reference => Some(Arc::new(reference::ReferenceReranking::new())),
-            #[cfg(feature = "qwen3")]
-            StageBackend::Qwen3 => load_qwen3_reranking(config),
+            #[cfg(feature = "gte")]
+            StageBackend::Gte => load_selected_gte(false).map(|x| x as Arc<dyn RerankingBackend>),
         };
         let reranking = match (config.reranking, reranking) {
             (StageBackend::Disabled, _) => StageState::Disabled,
@@ -836,14 +927,14 @@ mod tests {
         assert!(body.contains(&format!(r#""manifest_sha256":"{}""#, "ab".repeat(32))));
     }
 
-    #[cfg(all(feature = "qwen3", feature = "fetch"))]
-    fn qwen3_config(
+    #[cfg(all(feature = "gte", feature = "fetch"))]
+    fn gte_config(
         artifacts: StageArtifacts,
         bundle: Option<StageBundle>,
         cache: Option<&std::path::Path>,
     ) -> Config {
         Config {
-            embedding: StageBackend::Qwen3,
+            embedding: StageBackend::Gte,
             embedding_artifacts: Some(artifacts),
             embedding_bundle: bundle,
             model_cache: cache.map(|directory| ModelCache {
@@ -855,7 +946,7 @@ mod tests {
         }
     }
 
-    #[cfg(all(feature = "qwen3", feature = "fetch"))]
+    #[cfg(all(feature = "gte", feature = "fetch"))]
     #[test]
     fn without_bundle_settings_startup_makes_no_connection() {
         use crate::fetch::tests::{Reply, TestServer, UseEndpoints, requests};
@@ -866,7 +957,7 @@ mod tests {
             format!("{}/gh/", gh.origin()),
         );
         let missing = std::env::temp_dir().join("munarium-lens-test-missing-artifacts");
-        let config = qwen3_config(
+        let config = gte_config(
             StageArtifacts {
                 directory: missing,
                 manifest_sha256: [7; 32],
@@ -881,7 +972,68 @@ mod tests {
         assert!(hf.hits().is_empty() && gh.hits().is_empty());
     }
 
-    #[cfg(all(feature = "qwen3", feature = "fetch"))]
+    #[cfg(all(feature = "gte", feature = "fetch"))]
+    #[test]
+    fn mismatched_bundle_does_not_fetch() {
+        use crate::fetch::tests::{BUNDLE, REVISION, TestServer, UseEndpoints};
+        use crate::manifest::tests::Scratch;
+        let (hf, gh) = (TestServer::start(), TestServer::start());
+        let _endpoints = UseEndpoints::new(
+            format!("{}/hf", hf.origin()),
+            format!("{}/gh/", gh.origin()),
+        );
+        let cache = Scratch::new();
+        let config = gte_config(
+            StageArtifacts {
+                directory: cache.0.join(BUNDLE),
+                manifest_sha256: [7; 32],
+            },
+            Some(StageBundle {
+                bundle: BUNDLE.to_owned(),
+                revision: REVISION.to_owned(),
+            }),
+            Some(&cache.0),
+        );
+        let state = AppState::from_config(&config);
+        assert!(matches!(state.embedding, StageState::Failed));
+        assert!(hf.hits().is_empty() && gh.hits().is_empty());
+    }
+
+    #[cfg(feature = "gte")]
+    #[test]
+    fn device_selection_resolves_the_matching_verified_bundle() {
+        for embedding in [true, false] {
+            let original = gte::pin(embedding, Device::Cuda);
+            let request = StageBundle {
+                bundle: original.0.into(),
+                revision: original.2.into(),
+            };
+            let artifacts = StageArtifacts {
+                directory: "unused".into(),
+                manifest_sha256: manifest::sha256(original.1),
+            };
+            let cache = ModelCache {
+                directory: "cache".into(),
+                file_timeout: Duration::from_secs(1),
+                proxy: None,
+            };
+            for device in [Device::Cpu, Device::Cuda] {
+                let expected = gte::pin(embedding, device);
+                let (bundle, resolved) =
+                    select_gte_bundle(embedding, device, &request, &artifacts, &cache).unwrap();
+                assert_eq!(bundle.bundle, expected.0);
+                assert_eq!(resolved.manifest_sha256, manifest::sha256(expected.1));
+                assert_eq!(resolved.directory, cache.directory.join(expected.0));
+            }
+            let bad = StageArtifacts {
+                manifest_sha256: [0; 32],
+                ..artifacts
+            };
+            assert!(select_gte_bundle(embedding, Device::Cpu, &request, &bad, &cache).is_none());
+        }
+    }
+
+    #[cfg(all(feature = "gte", feature = "fetch"))]
     #[tokio::test]
     async fn a_stage_with_a_bundle_fetches_at_startup_and_stays_failed_until_verified() {
         use crate::fetch::tests::{
@@ -891,7 +1043,7 @@ mod tests {
         let bundle = Bundle::new(&[
             ("config.json", b"{}"),
             ("tokenizer.json", b"{}"),
-            ("model.safetensors", b"not weights"),
+            ("model.onnx", b"not weights"),
         ]);
         let pin = bundle.pin();
         let (hf, gh) = (TestServer::start(), TestServer::start());
@@ -908,20 +1060,34 @@ mod tests {
             directory: cache.0.join(BUNDLE),
             manifest_sha256: pin.manifest_sha256,
         };
-        let config = qwen3_config(artifacts, Some(stage_bundle), Some(&cache.0));
-        // Both sources missing: failed, and readiness is 503.
+        let config = gte_config(artifacts, Some(stage_bundle), Some(&cache.0));
+        let load = || {
+            let artifacts = config.embedding_artifacts.as_ref().unwrap();
+            load_stage::<()>(
+                "embedding",
+                &config,
+                config.embedding_bundle.as_ref(),
+                artifacts,
+                || {
+                    if artifacts.directory.join("model.onnx").exists() {
+                        Err(manifest::ArtifactError::LoadFailed)
+                    } else {
+                        Err(manifest::ArtifactError::ManifestUnreadable)
+                    }
+                },
+            )
+        };
+        // A missing source leaves the stage failed. A fetched synthetic bundle
+        // is verified, but its mock model still fails to load.
+        assert!(load().is_none());
         let state = Arc::new(AppState::from_config(&config));
-        assert!(matches!(state.embedding, StageState::Failed));
         let (status, _, _) = parts(ready(State(state)).await).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        // Served: the bundle is fetched and verified, then loaded. These
-        // synthetic files are not a model, so the stage still fails to load.
         serve_hf(&hf, &bundle);
-        let state = AppState::from_config(&config);
-        assert!(matches!(state.embedding, StageState::Failed));
-        assert!(hf.hits().contains(&hf_path("model.safetensors")));
+        assert!(load().is_none());
+        assert!(hf.hits().contains(&hf_path("model.onnx")));
         assert_eq!(
-            std::fs::read(cache.0.join(BUNDLE).join("model.safetensors")).unwrap(),
+            std::fs::read(cache.0.join(BUNDLE).join("model.onnx")).unwrap(),
             b"not weights"
         );
         assert!(
@@ -929,6 +1095,49 @@ mod tests {
                 .iter()
                 .all(|hit| hit.contains("lens-manifest.json"))
         );
+    }
+
+    #[cfg(feature = "gte")]
+    #[test]
+    fn mounted_precision_must_match_resolved_device() {
+        for embedding in [true, false] {
+            let int8 = manifest::sha256(gte::pin(embedding, Device::Cpu).1);
+            let f16 = manifest::sha256(gte::pin(embedding, Device::Cuda).1);
+            assert!(mounted_precision_matches(embedding, Device::Cpu, &int8));
+            assert!(mounted_precision_matches(embedding, Device::Cuda, &f16));
+            assert!(!mounted_precision_matches(embedding, Device::Cuda, &int8));
+            assert!(!mounted_precision_matches(embedding, Device::Cpu, &f16));
+        }
+    }
+
+    #[tokio::test]
+    async fn cuda_request_fails_readiness_without_cpu_fallback() {
+        let config = Config {
+            device: Device::Cuda,
+            embedding: StageBackend::Reference,
+            ..Config::default()
+        };
+        let state = Arc::new(AppState::from_config(&config));
+        assert!(matches!(state.embedding, StageState::Failed));
+        let (status, _, body) = parts(ready(State(state)).await).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(!body.contains("cuda"));
+    }
+
+    #[cfg(feature = "gte")]
+    #[tokio::test]
+    async fn gte_without_artifacts_fails_readiness_on_cpu() {
+        for device in [Device::Auto, Device::Cpu] {
+            let config = Config {
+                device,
+                embedding: StageBackend::Gte,
+                ..Config::default()
+            };
+            let state = Arc::new(AppState::from_config(&config));
+            assert!(matches!(state.embedding, StageState::Failed));
+            let (status, _, _) = parts(ready(State(state)).await).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        }
     }
 
     #[test]

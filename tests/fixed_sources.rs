@@ -16,6 +16,7 @@ use munarium_lens::{Config, FetchProxy};
 /// URL, mirror or source order setting, fails this test until reviewed.
 const READ: &[&str] = &[
     "LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK",
+    "LENS_DEVICE",
     "LENS_EMBEDDING_ARTIFACTS",
     "LENS_EMBEDDING_BACKEND",
     "LENS_EMBEDDING_BUNDLE",
@@ -63,17 +64,17 @@ fn variables_read(values: &[(&str, &str)]) -> BTreeSet<String> {
 fn configuration_reads_no_endpoint_or_source_setting() {
     let expected: BTreeSet<String> = READ.iter().map(|name| (*name).to_owned()).collect();
     assert_eq!(variables_read(&[]), expected);
-    #[cfg(all(feature = "fetch", feature = "qwen3"))]
+    #[cfg(all(feature = "fetch", feature = "gte"))]
     {
         let digest = "ab".repeat(32);
         let revision = "0123456789abcdef0123456789abcdef01234567";
         let full = [
-            ("LENS_EMBEDDING_BACKEND", "qwen3"),
-            ("LENS_EMBEDDING_BUNDLE", "qwen3-embedding-0.6b-f32-1024d"),
+            ("LENS_EMBEDDING_BACKEND", "gte"),
+            ("LENS_EMBEDDING_BUNDLE", "gte-modernbert-base-f16"),
             ("LENS_EMBEDDING_BUNDLE_REVISION", revision),
             ("LENS_EMBEDDING_MANIFEST_SHA256", digest.as_str()),
-            ("LENS_RERANKING_BACKEND", "qwen3"),
-            ("LENS_RERANKING_BUNDLE", "qwen3-reranker-0.6b-f32"),
+            ("LENS_RERANKING_BACKEND", "gte"),
+            ("LENS_RERANKING_BUNDLE", "gte-reranker-modernbert-base-f16"),
             ("LENS_RERANKING_BUNDLE_REVISION", revision),
             ("LENS_RERANKING_MANIFEST_SHA256", digest.as_str()),
             ("LENS_MODEL_CACHE_DIR", "/var/cache/lens"),

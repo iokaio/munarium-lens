@@ -37,7 +37,7 @@ const MAX_FILES: usize = 64;
 
 /// Content-free reason a stage's artifacts were rejected.
 // A fetch-only build parses manifests but loads no stage.
-#[cfg_attr(not(feature = "qwen3"), allow(dead_code))]
+#[cfg_attr(not(feature = "gte"), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ArtifactError {
     /// The manifest is missing, unreadable or too large.
@@ -97,8 +97,8 @@ struct FileEntry {
     sha256: String,
 }
 
-// The profile fields are read only by stage loading (`qwen3`).
-#[cfg_attr(not(feature = "qwen3"), allow(dead_code))]
+// The profile fields are read only by stage loading (`gte`).
+#[cfg_attr(not(feature = "gte"), allow(dead_code))]
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
@@ -114,7 +114,7 @@ struct Manifest {
 }
 
 /// What the loading backend requires of a manifest.
-#[cfg(feature = "qwen3")]
+#[cfg(feature = "gte")]
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Expected<'a> {
     pub(crate) stage: &'a str,
@@ -127,7 +127,7 @@ pub(crate) struct Expected<'a> {
 }
 
 /// A verified manifest with the bytes of the files the backend loads.
-#[cfg(feature = "qwen3")]
+#[cfg(feature = "gte")]
 #[derive(Debug)]
 pub(crate) struct Verified {
     pub(crate) served_model: String,
@@ -135,7 +135,7 @@ pub(crate) struct Verified {
     files: BTreeMap<String, Vec<u8>>,
 }
 
-#[cfg(feature = "qwen3")]
+#[cfg(feature = "gte")]
 impl Verified {
     /// Take the verified bytes of a required file.
     pub(crate) fn take(&mut self, path: &str) -> Result<Vec<u8>, ArtifactError> {
@@ -300,7 +300,7 @@ fn check_files(
 
 /// Read `lens-manifest.json` from `directory` and verify it and every file
 /// it lists against `expected_sha256`.
-#[cfg(feature = "qwen3")]
+#[cfg(feature = "gte")]
 pub(crate) fn verify_directory(
     directory: &Path,
     expected_sha256: &[u8; 32],
@@ -312,7 +312,7 @@ pub(crate) fn verify_directory(
 }
 
 /// Verify manifest bytes and the files they list under `directory`.
-#[cfg(feature = "qwen3")]
+#[cfg(feature = "gte")]
 pub(crate) fn verify(
     directory: &Path,
     manifest_bytes: &[u8],
@@ -398,7 +398,7 @@ pub(crate) mod tests {
         // Shared by stage loading and the fetcher, so checked in every build
         // that has this module.
         let bytes = format!(
-            r#"{{"format":"{FORMAT}","stage":"embedding","backend":"qwen3","served_model":"m","precision":"f32","upstream":{{"repository":"r","revision":"v"}},"files":[{{"path":"a","size":0,"sha256":"{}"}}]}}"#,
+            r#"{{"format":"{FORMAT}","stage":"embedding","backend":"gte","served_model":"m","precision":"f32","upstream":{{"repository":"r","revision":"v"}},"files":[{{"path":"a","size":0,"sha256":"{}"}}]}}"#,
             hex(&sha256(b""))
         )
         .into_bytes();
@@ -425,13 +425,13 @@ pub(crate) mod tests {
         assert_eq!(parse_sha256(&"g".repeat(64)), None);
     }
 
-    #[cfg(feature = "qwen3")]
+    #[cfg(feature = "gte")]
     mod stage {
         use super::*;
 
         const EXPECTED: Expected<'static> = Expected {
             stage: "embedding",
-            backend: "qwen3",
+            backend: "gte",
             precision: "f32",
             dimensions: Some(4),
             required: &["config.json", "weights.bin"],
@@ -448,7 +448,7 @@ pub(crate) mod tests {
 
         fn manifest(stage: &str, entries: &[String]) -> Vec<u8> {
             format!(
-            r#"{{"format":"{FORMAT}","stage":"{stage}","backend":"qwen3","served_model":"fixture/embedding-4d","precision":"f32","dimensions":4,"upstream":{{"repository":"fixture/model","revision":"0000"}},"files":[{}]}}"#,
+            r#"{{"format":"{FORMAT}","stage":"{stage}","backend":"gte","served_model":"fixture/embedding-4d","precision":"f32","dimensions":4,"upstream":{{"repository":"fixture/model","revision":"0000"}},"files":[{}]}}"#,
             entries.join(",")
         )
         .into_bytes()

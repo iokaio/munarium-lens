@@ -15,10 +15,30 @@ pub enum StageBackend {
     Disabled,
     /// The deterministic reference backend. Not a retrieval model.
     Reference,
-    /// Qwen3-Embedding or Qwen3-Reranker on Candle, CPU. Present only in a
-    /// build with the `qwen3` feature.
-    #[cfg(feature = "qwen3")]
-    Qwen3,
+    /// gte ModernBERT on ONNX, CPU.
+    #[cfg(feature = "gte")]
+    Gte,
+}
+
+/// Requested execution device. CUDA cannot be served until a CUDA backend is available.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Device {
+    #[default]
+    Auto,
+    Cpu,
+    Cuda,
+}
+
+impl Device {
+    /// Resolve the requested device using a content-free CUDA availability probe.
+    /// Explicit CUDA never falls back to CPU.
+    pub(crate) fn resolve(self, probe_cuda: impl FnOnce() -> bool) -> Option<Self> {
+        match self {
+            Self::Cpu => Some(Self::Cpu),
+            Self::Auto => Some(if probe_cuda() { Self::Cuda } else { Self::Cpu }),
+            Self::Cuda => probe_cuda().then_some(Self::Cuda),
+        }
+    }
 }
 
 /// A verified artifact directory for a model-backed stage.
@@ -350,6 +370,8 @@ pub struct Config {
     pub service_bearer_file: Option<PathBuf>,
     pub embedding: StageBackend,
     pub reranking: StageBackend,
+    /// Requested execution device.
+    pub device: Device,
     /// Dimension of the reference embedding backend.
     pub reference_dimensions: usize,
     /// Artifacts of a model-backed embedding stage.
@@ -374,6 +396,7 @@ impl Default for Config {
             service_bearer_file: None,
             embedding: StageBackend::Disabled,
             reranking: StageBackend::Disabled,
+            device: Device::Auto,
             reference_dimensions: 1024,
             embedding_artifacts: None,
             reranking_artifacts: None,
@@ -420,10 +443,13 @@ fn number(
     }
 }
 
-#[cfg(feature = "qwen3")]
-const BACKENDS: &str = "disabled, reference or qwen3";
-#[cfg(not(feature = "qwen3"))]
-const BACKENDS: &str = "disabled or reference";
+fn expected_backends(_variable: &str) -> &'static str {
+    if cfg!(feature = "gte") {
+        "disabled, reference or gte"
+    } else {
+        "disabled or reference"
+    }
+}
 
 fn backend(
     get: &impl Fn(&str) -> Option<String>,
@@ -432,11 +458,11 @@ fn backend(
     match get(variable).as_deref().map(str::trim) {
         None | Some("disabled") => Ok(StageBackend::Disabled),
         Some("reference") => Ok(StageBackend::Reference),
-        #[cfg(feature = "qwen3")]
-        Some("qwen3") => Ok(StageBackend::Qwen3),
+        #[cfg(feature = "gte")]
+        Some("gte") => Ok(StageBackend::Gte),
         Some(_) => Err(ConfigError {
             variable,
-            expected: BACKENDS,
+            expected: expected_backends(variable),
         }),
     }
 }
@@ -598,8 +624,8 @@ fn artifacts(
 fn is_model_backed(backend: StageBackend) -> bool {
     match backend {
         StageBackend::Disabled | StageBackend::Reference => false,
-        #[cfg(feature = "qwen3")]
-        StageBackend::Qwen3 => true,
+        #[cfg(feature = "gte")]
+        StageBackend::Gte => true,
     }
 }
 
@@ -639,6 +665,17 @@ impl Config {
             "milliseconds from 1 to 60000",
             1_000,
         )?;
+        let device = match get("LENS_DEVICE").as_deref() {
+            None | Some("auto") => Device::Auto,
+            Some("cpu") => Device::Cpu,
+            Some("cuda") => Device::Cuda,
+            Some(_) => {
+                return Err(ConfigError {
+                    variable: "LENS_DEVICE",
+                    expected: "auto, cpu or cuda",
+                });
+            }
+        };
         let embedding = backend(&get, "LENS_EMBEDDING_BACKEND")?;
         let reranking = backend(&get, "LENS_RERANKING_BACKEND")?;
         let embedding_bundle = bundle(
@@ -666,6 +703,7 @@ impl Config {
             listen: SocketAddr::new(host, port as u16),
             allow_unauthenticated_non_loopback: allow,
             service_bearer_file: get("LENS_SERVICE_BEARER_FILE").map(PathBuf::from),
+            device,
             embedding,
             reranking,
             embedding_artifacts: artifacts(
@@ -793,6 +831,38 @@ mod tests {
     }
 
     #[test]
+    fn validates_device_without_echoing_bad_values() {
+        assert_eq!(lookup(&[]).unwrap().device, Device::Auto);
+        assert_eq!(
+            lookup(&[("LENS_DEVICE", "auto")]).unwrap().device,
+            Device::Auto
+        );
+        assert_eq!(
+            lookup(&[("LENS_DEVICE", "cpu")]).unwrap().device,
+            Device::Cpu
+        );
+        assert_eq!(
+            lookup(&[("LENS_DEVICE", "cuda")]).unwrap().device,
+            Device::Cuda
+        );
+        let error = lookup(&[("LENS_DEVICE", "private-device")]).unwrap_err();
+        assert_eq!(error.variable, "LENS_DEVICE");
+        assert!(!error.to_string().contains("private-device"));
+    }
+
+    #[test]
+    fn resolves_device_without_a_gpu() {
+        assert_eq!(Device::Auto.resolve(|| true), Some(Device::Cuda));
+        assert_eq!(Device::Auto.resolve(|| false), Some(Device::Cpu));
+        assert_eq!(Device::Cuda.resolve(|| true), Some(Device::Cuda));
+        assert_eq!(Device::Cuda.resolve(|| false), None);
+        assert_eq!(
+            Device::Cpu.resolve(|| panic!("CPU must not probe CUDA")),
+            Some(Device::Cpu)
+        );
+    }
+
+    #[test]
     fn reads_artifacts_in_pairs_with_a_lowercase_digest() {
         let digest = "ab".repeat(32);
         let config = lookup(&[
@@ -820,33 +890,11 @@ mod tests {
         assert_eq!(error.variable, "LENS_EMBEDDING_ARTIFACTS");
     }
 
-    #[cfg(not(feature = "qwen3"))]
+    #[cfg(feature = "gte")]
     #[test]
-    fn refuses_the_qwen3_backend_in_a_build_without_it() {
-        let error = lookup(&[("LENS_EMBEDDING_BACKEND", "qwen3")]).unwrap_err();
-        assert_eq!(error.variable, "LENS_EMBEDDING_BACKEND");
-        assert_eq!(error.expected, "disabled or reference");
-    }
-
-    #[cfg(feature = "qwen3")]
-    #[test]
-    fn requires_artifacts_for_a_qwen3_stage() {
-        let error = lookup(&[("LENS_RERANKING_BACKEND", "qwen3")]).unwrap_err();
+    fn gte_needs_artifacts() {
+        let error = lookup(&[("LENS_RERANKING_BACKEND", "gte")]).unwrap_err();
         assert_eq!(error.variable, "LENS_RERANKING_ARTIFACTS");
-        let error = lookup(&[
-            ("LENS_RERANKING_BACKEND", "qwen3"),
-            ("LENS_RERANKING_ARTIFACTS", "/srv/lens/reranker"),
-        ])
-        .unwrap_err();
-        assert_eq!(error.variable, "LENS_RERANKING_MANIFEST_SHA256");
-        let digest = "0f".repeat(32);
-        let config = lookup(&[
-            ("LENS_RERANKING_BACKEND", "qwen3"),
-            ("LENS_RERANKING_ARTIFACTS", "/srv/lens/reranker"),
-            ("LENS_RERANKING_MANIFEST_SHA256", &digest),
-        ])
-        .unwrap();
-        assert_eq!(config.reranking, StageBackend::Qwen3);
     }
 
     const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -870,7 +918,7 @@ mod tests {
     #[test]
     fn refuses_a_bundle_in_a_build_without_the_fetcher() {
         let error = lookup(&[
-            ("LENS_EMBEDDING_BUNDLE", "qwen3-embedding-0.6b-f32-1024d"),
+            ("LENS_EMBEDDING_BUNDLE", "gte-modernbert-base-f16"),
             ("LENS_EMBEDDING_BUNDLE_REVISION", COMMIT),
         ])
         .unwrap_err();
@@ -878,13 +926,13 @@ mod tests {
         assert_eq!(error.expected, "unset: this build has no fetch feature");
     }
 
-    #[cfg(all(feature = "fetch", feature = "qwen3"))]
+    #[cfg(all(feature = "fetch", feature = "gte"))]
     #[test]
     fn reads_a_pinned_bundle_into_the_cache() {
         let digest = "0f".repeat(32);
         let base = [
-            ("LENS_EMBEDDING_BACKEND", "qwen3"),
-            ("LENS_EMBEDDING_BUNDLE", "qwen3-embedding-0.6b-f32-1024d"),
+            ("LENS_EMBEDDING_BACKEND", "gte"),
+            ("LENS_EMBEDDING_BUNDLE", "gte-modernbert-base-f16"),
             ("LENS_EMBEDDING_BUNDLE_REVISION", COMMIT),
             ("LENS_EMBEDDING_MANIFEST_SHA256", digest.as_str()),
             ("LENS_MODEL_CACHE_DIR", "/var/cache/lens"),
@@ -893,7 +941,7 @@ mod tests {
         assert_eq!(
             config.embedding_bundle,
             Some(StageBundle {
-                bundle: "qwen3-embedding-0.6b-f32-1024d".to_owned(),
+                bundle: "gte-modernbert-base-f16".to_owned(),
                 revision: COMMIT.to_owned(),
             })
         );
@@ -902,7 +950,7 @@ mod tests {
         assert_eq!(cache.file_timeout, DEFAULT_FILE_TIMEOUT);
         assert_eq!(
             config.embedding_artifacts.unwrap().directory,
-            PathBuf::from("/var/cache/lens").join("qwen3-embedding-0.6b-f32-1024d")
+            PathBuf::from("/var/cache/lens").join("gte-modernbert-base-f16")
         );
         let with = |extra: &[(&'static str, &'static str)]| {
             let mut pairs = base.to_vec();
@@ -1159,13 +1207,13 @@ mod tests {
         assert_eq!(config, Config::default());
     }
 
-    #[cfg(all(feature = "fetch", feature = "qwen3"))]
+    #[cfg(all(feature = "fetch", feature = "gte"))]
     #[test]
     fn a_bundle_reads_the_proxy_settings() {
         let digest = "0f".repeat(32);
         let base = [
-            ("LENS_EMBEDDING_BACKEND", "qwen3"),
-            ("LENS_EMBEDDING_BUNDLE", "qwen3-embedding-0.6b-f32-1024d"),
+            ("LENS_EMBEDDING_BACKEND", "gte"),
+            ("LENS_EMBEDDING_BUNDLE", "gte-modernbert-base-f16"),
             ("LENS_EMBEDDING_BUNDLE_REVISION", COMMIT),
             ("LENS_EMBEDDING_MANIFEST_SHA256", digest.as_str()),
             ("LENS_MODEL_CACHE_DIR", "/var/cache/lens"),

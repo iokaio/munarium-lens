@@ -3,7 +3,25 @@ require 'yaml'
 
 module ReleaseWorkflowLint
   PIN = /\A[^\s@]+@[0-9a-f]{40}\z/
-  PUBLISH = /\A(?:\$\{\{\s*)?inputs\.publish(?:\s*\}\})?\z/
+  PUBLISH = /\Ainputs\.publish\z/
+  SECRET = /\bsecrets\s*(?:\.\s*([a-zA-Z_][a-zA-Z0-9_]*)|\[\s*([^\]]+)\s*\])/i
+  UNSAFE_EXPRESSION = /\$\{\{(?:(?!\}\}).)*(?:\binputs\b|\bgithub\s*(?:\.\s*event\b|\[\s*['"]event['"])|\btoJSON\s*\()(?:(?!\}\}).)*\}\}/im
+
+  def self.publish_guard?(condition)
+    return false unless condition.is_a?(String)
+    expression = condition.strip.sub(/\A\$\{\{\s*/, '').sub(/\s*\}\}\z/, '')
+    return false if expression.include?('||')
+    expression.split('&&').any? { |term| PUBLISH.match?(term.strip) }
+  end
+
+  def self.strings(value)
+    case value
+    when String then [value]
+    when Array then value.flat_map { |item| strings(item) }
+    when Hash then value.values.flat_map { |item| strings(item) }
+    else []
+    end
+  end
 
   def self.check(document, name)
     errors = []
@@ -28,9 +46,25 @@ module ReleaseWorkflowLint
         next
       end
       permissions = job['permissions']
-      privileged = job.key?('environment') || (permissions.is_a?(Hash) && permissions['id-token'] == 'write')
-      if release && privileged && !(job['if'].is_a?(String) && PUBLISH.match?(job['if'].strip))
-        errors << "#{name}: #{job_name} needs the exact inputs.publish condition"
+      writes = permissions == 'write-all' || (permissions.is_a?(Hash) && permissions.values.include?('write'))
+      secret = strings(job).any? do |value|
+        value.scan(SECRET).any? do |dot, bracket|
+          reference = dot || bracket.to_s.strip.sub(/\A['"]/, '').sub(/['"]\z/, '')
+          reference.upcase != 'GITHUB_TOKEN'
+        end
+      end
+      privileged = job.key?('environment') || writes || secret
+      environment = job['environment'].is_a?(Hash) ? job['environment']['name'] : job['environment']
+      if release && privileged && (environment != 'release' || !publish_guard?(job['if']))
+        errors << "#{name}: #{job_name} needs the release environment and an inputs.publish guard"
+      end
+      if release
+        Array(job['steps']).each do |step|
+          next unless step.is_a?(Hash)
+          if strings([step['run'], step['with']]).any? { |value| UNSAFE_EXPRESSION.match?(value) }
+            errors << "#{name}: #{job_name} has an unsafe expression in run or with"
+          end
+        end
       end
       uses = [job['uses']] + Array(job['steps']).filter_map { |step| step['uses'] if step.is_a?(Hash) }
       uses.compact.each do |action|

@@ -5,7 +5,6 @@ Start with the [implementation plan](../design-plan.md) and
 
 - [Endpoint profile](endpoint-profile.md)
 - [Model runtime and first model pair](model-runtime.md)
-- [Qwen3 backend on Candle](qwen3-backend.md)
 - [Artifact identity and offline serving](artifacts-and-serving.md)
 - [Qualification and release receipts](qualification.md)
 - [Replica membership and admission](replication.md)

@@ -2,8 +2,7 @@
 
 The reference backend loads no model assets and reports
 `"retrieval_model": false`. Use it for the synthetic probes in the
-[local walkthrough](../guides/local-development.md). The opt-in Qwen3
-backend loads verified model bundles. Deployment qualification is pending.
+[local walkthrough](../guides/local-development.md). The gte backend loads verified model bundles. Deployment qualification is pending.
 
 ## Service authentication
 

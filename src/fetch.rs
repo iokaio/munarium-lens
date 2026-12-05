@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Download a pinned model bundle from the two fixed Munarium locations.
+//! Download a pinned model bundle from its fixed sources.
 //!
 //! Present only with the `fetch` cargo feature. A bundle is pinned by its
 //! name, a Hugging Face repository commit and the SHA-256 of its
@@ -13,7 +13,8 @@
 //!
 //! The two locations are compile-time constants and are tried in a fixed
 //! order: Hugging Face, then the GitHub Releases backup only if Hugging Face
-//! fails. Neither the base URLs nor the order are configurable, and no other
+//! fails. The gte pins use their upstream Hugging Face repository only.
+//! Neither the base URLs nor the order are configurable, and no other
 //! host is fetched from: redirects are followed only over HTTPS to the hosts
 //! each location is known to redirect to. Only a `#[cfg(test)]` build can
 //! point the fetcher at a local test server.
@@ -162,6 +163,33 @@ fn encode_segment(segment: &str) -> String {
     encoded
 }
 
+// Each publisher revision is paired with a checked-in manifest.
+fn gte_pin(bundle: &str, revision: &str) -> Option<(&'static str, &'static [u8])> {
+    match (bundle, revision) {
+        ("gte-modernbert-base-int8", "e7f32e3c00f91d699e8c43b53106206bcc72bb22") => Some((
+            "gte-modernbert-base",
+            include_bytes!("../docs/design/gte-manifests/gte-modernbert-base-int8.json"),
+        )),
+        ("gte-reranker-modernbert-base-int8", "f7481e6055501a30fb19d090657df9ec1f79ab2c") => {
+            Some((
+                "gte-reranker-modernbert-base",
+                include_bytes!(
+                    "../docs/design/gte-manifests/gte-reranker-modernbert-base-int8.json"
+                ),
+            ))
+        }
+        ("gte-modernbert-base-f16", "e7f32e3c00f91d699e8c43b53106206bcc72bb22") => Some((
+            "gte-modernbert-base",
+            include_bytes!("../docs/design/gte-manifests/gte-modernbert-base-f16.json"),
+        )),
+        ("gte-reranker-modernbert-base-f16", "f7481e6055501a30fb19d090657df9ec1f79ab2c") => Some((
+            "gte-reranker-modernbert-base",
+            include_bytes!("../docs/design/gte-manifests/gte-reranker-modernbert-base-f16.json"),
+        )),
+        _ => None,
+    }
+}
+
 /// The URL of one bundle file at `source`, or `None` when the source cannot
 /// address it: an invalid bundle name or revision, or a nested path for the
 /// GitHub backup, whose release assets are flat.
@@ -184,6 +212,14 @@ pub fn file_url(source: Source, revision: &str, bundle: &str, path: &str) -> Opt
         .iter()
         .map(|segment| encode_segment(segment))
         .collect();
+    if matches!(source, Source::HuggingFace)
+        && let Some((repo, _)) = gte_pin(bundle, revision)
+    {
+        return Some(format!(
+            "https://huggingface.co/Alibaba-NLP/{repo}/resolve/{revision}/{}",
+            encoded.join("/")
+        ));
+    }
     let base = source.request_base();
     match source {
         Source::HuggingFace => Some(format!(
@@ -601,6 +637,15 @@ impl<'a> Fetcher<'a> {
 
     /// Download the manifest from `source` and require the pinned digest.
     fn manifest(&self, source: Source, pin: &Pin) -> Result<Vec<u8>, FetchError> {
+        if matches!(source, Source::HuggingFace)
+            && let Some((_, bytes)) = gte_pin(&pin.bundle, &pin.revision)
+        {
+            return if manifest::sha256(bytes) == pin.manifest_sha256 {
+                Ok(bytes.to_vec())
+            } else {
+                Err(FetchError::ManifestDigestMismatch)
+            };
+        }
         let url = file_url(source, &pin.revision, &pin.bundle, MANIFEST_FILE)
             .ok_or(FetchError::UnsupportedPath)?;
         let deadline = Instant::now() + self.file_timeout;
@@ -655,10 +700,14 @@ impl<'a> Fetcher<'a> {
 /// Try each source in [`SOURCE_ORDER`] until one succeeds.
 fn first_success<T>(
     what: &str,
+    pin: &Pin,
     mut attempt: impl FnMut(Source) -> Result<T, FetchError>,
 ) -> Result<T, FetchError> {
     let mut last = FetchError::SourceUnavailable;
     for source in SOURCE_ORDER {
+        if source == Source::GitHubReleases && gte_pin(&pin.bundle, &pin.revision).is_some() {
+            continue;
+        }
         match attempt(source) {
             Ok(value) => return Ok(value),
             Err(error) => {
@@ -709,7 +758,7 @@ pub fn fetch_bundle(
     let manifest_present = local.is_some();
     let bytes = match local {
         Some(bytes) => bytes,
-        None => first_success("manifest", |source| fetcher.manifest(source, pin))?,
+        None => first_success("manifest", pin, |source| fetcher.manifest(source, pin))?,
     };
     let listing = manifest::parse(&bytes, &pin.manifest_sha256)
         .map_err(|error| FetchError::ManifestRejected(error.category()))?;
@@ -727,7 +776,9 @@ pub fn fetch_bundle(
         let parent = target.parent().ok_or(FetchError::WriteFailed)?;
         fs::create_dir_all(parent).map_err(|_| FetchError::WriteFailed)?;
         remove_partials(parent);
-        first_success("file", |source| fetcher.file(source, pin, file, &target))?;
+        first_success("file", pin, |source| {
+            fetcher.file(source, pin, file, &target)
+        })?;
         fetched += 1;
     }
     if !manifest_present {
@@ -1355,6 +1406,70 @@ pub(crate) mod tests {
         }
     }
 
+    #[test]
+    fn gte_pins_have_valid_embedded_manifests() {
+        for (bundle, revision) in [
+            (
+                "gte-modernbert-base-f16",
+                "e7f32e3c00f91d699e8c43b53106206bcc72bb22",
+            ),
+            (
+                "gte-reranker-modernbert-base-f16",
+                "f7481e6055501a30fb19d090657df9ec1f79ab2c",
+            ),
+            (
+                "gte-modernbert-base-int8",
+                "e7f32e3c00f91d699e8c43b53106206bcc72bb22",
+            ),
+            (
+                "gte-reranker-modernbert-base-int8",
+                "f7481e6055501a30fb19d090657df9ec1f79ab2c",
+            ),
+        ] {
+            let (_, bytes) = gte_pin(bundle, revision).unwrap();
+            assert!(manifest::parse(bytes, &manifest::sha256(bytes)).is_ok());
+            let json: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+            let int8 = bundle.ends_with("-int8");
+            let model_path = if int8 {
+                "onnx/model_int8.onnx"
+            } else {
+                "onnx/model_fp16.onnx"
+            };
+            assert_eq!(json["served_model"], bundle);
+            assert_eq!(json["precision"], if int8 { "int8" } else { "f16" });
+            let files = json["files"].as_array().unwrap();
+            assert_eq!(
+                files
+                    .iter()
+                    .filter(|file| file["path"] == model_path)
+                    .count(),
+                1
+            );
+            assert!(
+                file_url(Source::HuggingFace, revision, bundle, model_path)
+                    .unwrap()
+                    .contains("Alibaba-NLP")
+            );
+        }
+    }
+
+    #[test]
+    fn gte_failures_never_try_github() {
+        let pin = Pin::new(
+            "gte-modernbert-base-int8",
+            "e7f32e3c00f91d699e8c43b53106206bcc72bb22",
+            &"00".repeat(32),
+        )
+        .unwrap();
+        let mut attempted = Vec::new();
+        let result = first_success::<()>("file", &pin, |source| {
+            attempted.push(source);
+            Err(FetchError::SourceUnavailable)
+        });
+        assert!(result.is_err());
+        assert_eq!(attempted, [Source::HuggingFace]);
+    }
+
     // ---- A synthetic bundle ------------------------------------------------
 
     pub(crate) const REVISION: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -1378,7 +1493,7 @@ pub(crate) mod tests {
                 })
                 .collect();
             let manifest = format!(
-                r#"{{"format":"{}","stage":"embedding","backend":"qwen3","served_model":"{BUNDLE}","precision":"f32","dimensions":1024,"upstream":{{"repository":"fixture/model","revision":"0000"}},"files":[{}]}}"#,
+                r#"{{"format":"{}","stage":"embedding","backend":"gte","served_model":"{BUNDLE}","precision":"f32","dimensions":1024,"upstream":{{"repository":"fixture/model","revision":"0000"}},"files":[{}]}}"#,
                 manifest::FORMAT,
                 entries.join(",")
             )
@@ -1435,7 +1550,7 @@ pub(crate) mod tests {
         Bundle::new(&[
             ("config.json", b"{\"synthetic\":true}"),
             ("tokenizer.json", b"synthetic tokenizer"),
-            ("model.safetensors", b"synthetic weights, not a model"),
+            ("model.onnx", b"synthetic weights, not a model"),
         ])
     }
 
@@ -1467,11 +1582,11 @@ pub(crate) mod tests {
 
     #[test]
     fn builds_fixed_urls_for_each_source() {
-        let revision = "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3";
-        let bundle = "qwen3-embedding-0.6b-f32-1024d";
+        let revision = "0123456789abcdef0123456789abcdef01234567";
+        let bundle = "fixture-embedding-f32";
         assert_eq!(
-            file_url(Source::HuggingFace, revision, bundle, "model.safetensors").unwrap(),
-            "https://huggingface.co/iokaio/munarium-lens-models/resolve/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3/qwen3-embedding-0.6b-f32-1024d/model.safetensors"
+            file_url(Source::HuggingFace, revision, bundle, "model.onnx").unwrap(),
+            "https://huggingface.co/iokaio/munarium-lens-models/resolve/0123456789abcdef0123456789abcdef01234567/fixture-embedding-f32/model.onnx"
         );
         // The tag `models/<bundle>` keeps its slash, as GitHub's own
         // browser_download_url does for a tag containing `/`.
@@ -1483,7 +1598,7 @@ pub(crate) mod tests {
                 "lens-manifest.json"
             )
             .unwrap(),
-            "https://github.com/iokaio/munarium-lens/releases/download/models/qwen3-embedding-0.6b-f32-1024d/lens-manifest.json"
+            "https://github.com/iokaio/munarium-lens/releases/download/models/fixture-embedding-f32/lens-manifest.json"
         );
         // Nested paths: encoded per segment on Hugging Face; release assets
         // are flat, so GitHub cannot address them.
@@ -1512,20 +1627,20 @@ pub(crate) mod tests {
 
     #[test]
     fn accepts_only_full_lowercase_commits() {
-        assert!(valid_revision("97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3"));
+        assert!(valid_revision("0123456789abcdef0123456789abcdef01234567"));
         for revision in [
             "main",
             "v1.0",
             "refs/heads/main",
             "97b0c61",
             "97B0C614BE4D77EE51C0CEF4E5F07C00F9EB65B3",
-            "97b0c614be4d77ee51c0cef4e5f07c00f9eb65b30",
+            "0123456789abcdef0123456789abcdef012345670",
             "97b0c614be4d77ee51c0cef4e5f07c00f9eb65bg",
             "",
         ] {
             assert!(!valid_revision(revision), "{revision}");
         }
-        assert!(valid_bundle_name("qwen3-embedding-0.6b-f32-1024d"));
+        assert!(valid_bundle_name("fixture-embedding-f32"));
         for name in ["", ".", "..", ".hidden", "a/b", "a\\b", "a b", "a%2Fb"] {
             assert!(!valid_bundle_name(name), "{name}");
         }
@@ -1775,7 +1890,7 @@ pub(crate) mod tests {
         serve_gh(&gh, &bundle);
         // Same size, different bytes.
         hf.route(
-            &hf_path("model.safetensors"),
+            &hf_path("model.onnx"),
             Reply::Body(b"synthetic weights, not a modeL".to_vec()),
         );
         let _endpoints = endpoints(&hf.origin(), &gh.origin());
@@ -1784,16 +1899,16 @@ pub(crate) mod tests {
         assert_eq!(outcome.fetched, 3);
         let directory = cache.0.join(BUNDLE);
         assert_eq!(
-            fs::read(directory.join("model.safetensors")).unwrap(),
+            fs::read(directory.join("model.onnx")).unwrap(),
             bundle.files[2].1
         );
         assert!(partials(&directory).is_empty());
-        assert_eq!(gh.hits(), vec![gh_path("model.safetensors")]);
+        assert_eq!(gh.hits(), vec![gh_path("model.onnx")]);
 
         // With the backup also corrupt, nothing is left under the final name.
         let cache = Scratch::new();
         gh.route(
-            &gh_path("model.safetensors"),
+            &gh_path("model.onnx"),
             Reply::Body(b"synthetic weights, not a modeL".to_vec()),
         );
         assert_eq!(
@@ -1801,7 +1916,7 @@ pub(crate) mod tests {
             FetchError::FileDigestMismatch
         );
         let directory = cache.0.join(BUNDLE);
-        assert!(!directory.join("model.safetensors").exists());
+        assert!(!directory.join("model.onnx").exists());
         assert!(!directory.join(MANIFEST_FILE).exists());
         assert!(partials(&directory).is_empty());
     }
@@ -1954,12 +2069,12 @@ pub(crate) mod tests {
         let cache = Scratch::new();
         let directory = cache.0.join(BUNDLE);
         fs::create_dir_all(&directory).unwrap();
-        fs::write(directory.join("model.safetensors"), &bundle.files[2].1).unwrap();
+        fs::write(directory.join("model.onnx"), &bundle.files[2].1).unwrap();
         fs::write(directory.join("tokenizer.json"), b"stale tokenizer").unwrap();
         fs::write(directory.join(".lens-partial-1-1"), b"left by a crash").unwrap();
         let outcome = fetch(&cache, &bundle.pin()).unwrap();
         assert_eq!((outcome.fetched, outcome.reused), (2, 1));
-        assert!(!hf.hits().contains(&hf_path("model.safetensors")));
+        assert!(!hf.hits().contains(&hf_path("model.onnx")));
         assert_eq!(
             fs::read(directory.join("tokenizer.json")).unwrap(),
             bundle.files[1].1

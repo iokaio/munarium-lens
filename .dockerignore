@@ -2,7 +2,10 @@
 # Keep build output, history, local assets and evidence out of the context.
 .git
 target/
-docs/
+docs/*
+!docs/design/
+docs/design/*
+!docs/design/gte-manifests/
 tests/
 scratch/
 models/

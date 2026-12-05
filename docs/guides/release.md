@@ -1,10 +1,39 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Releasing Lens
 
-Lens publishes the default Cargo feature set: the reference backend only. It
-is intended for protocol checks, not retrieval; model bundles are managed
-separately. The crate is not published. Version `0.0.0` may be rehearsed but
-cannot be published by this workflow.
+The 1.5.1 workflow is ready for a maintainer-run rehearsal after the change
+merges to `main`. It uses the read-only GitHub Packages API for its preflight;
+a package API 404 means this is the first release, while other API errors
+stop the run. Publication and production qualification remain separate
+maintainer decisions. The crate is not published.
+
+The target 1.5.1 release must provide:
+
+- CPU binaries for Linux x86_64, Linux arm64 and Windows x86_64, each packaged
+  with its pinned, SHA-256-verified ONNX Runtime native library. The CPU image
+  supports the Linux architectures. Model bundles are published separately.
+- A Linux x86_64 CUDA image built on a digest-pinned NVIDIA CUDA/cuDNN runtime
+  base, with the verified CUDA provider and its native-library notices. Bare
+  binary operators install CUDA 13 and cuDNN 9 themselves, with an NVIDIA
+  driver meeting the CUDA 13 requirements and a Turing-or-newer GPU.
+- Separately verified INT8 and FP16 bundles for both gte models. `LENS_DEVICE`
+  defaults to `auto`: select CUDA FP16 only after provider registration and a
+  successful startup probe; otherwise select CPU INT8. Explicit CPU selects
+  INT8, and explicit CUDA fails readiness when unavailable. Device selection
+  precedes any model fetch. CPU INT8 and CUDA FP16 passed local smoke tests;
+  production qualification remains separate.
+- Checksums, signatures, provenance, certification and pulled-image smoke
+  tests covering the actual CPU and CUDA artifacts, with Windows and native
+  Linux builds included. The CUDA build is compile-only on hosted CI; local
+  GPU and no-GPU Docker qualification is required separately.
+- Registry publication checks the version and latest ordering through the
+  authenticated read-only Packages API,
+  publishes an immutable revision tag, signs and verifies its digest before
+  moving aliases, and permits retries only when existing immutable tags match
+  the certified digest. This path has local unit tests but has not been run
+  against a public release registry.
+
+Version `0.0.0` may be rehearsed but cannot be published.
 
 ## Before a run
 
@@ -19,17 +48,17 @@ annotated tag `vX.Y.Z` pointing at the dispatch commit under the tag ruleset.
 The maintainer must configure the `release` environment to permit only `main`,
 require a reviewer, and disallow administrator bypass. The
 workflow uses its own GitHub token for GHCR; it needs no stored registry
-secret. GHCR may create a new package as private. Make the package public after the
-first push, then rerun failed pulled-image jobs if they started before that
-change.
+secret. The plan job has `packages: read` and uses its job token; no registry
+login or package write is needed for rehearsal.
 
 ## Rehearse and publish
 
 1. From `main`, dispatch **Lens release** with the checked-in version and
    `publish` unchecked. The run builds each architecture natively, assembles an
-   OCI index without registry credentials, runs the CPU checks and smoke tests,
-   and scans both images. The evidence artifact identifies the commit, index
-   digest and checks. No release environment is entered in a rehearsal.
+   OCI index and CUDA image without registry credentials, verifies the four
+   model bundles, runs checks and smoke tests, and scans the images. The
+   evidence artifact identifies the commit, digests and checks. No release
+   environment is entered in a rehearsal.
 2. Inspect the run, scan results and evidence. Correct any failures and repeat
    against the new commit. The CI gate, image assembly and scanner must
    all succeed before publication.
@@ -37,12 +66,26 @@ change.
    version, dispatch the same workflow from `main`
    with `publish` checked. Review the evidence at the `release` environment
    gate. The job checks the candidate again, pushes the same index to
-   `ghcr.io/iokaio/munarium-lens:X.Y.Z`, signs it, signs the binaries, creates
-   provenance attestations and creates a draft GitHub Release. The pulled-image
+   `ghcr.io/iokaio/munarium-lens:sha-REV` and its `-cuda` counterpart, signs
+   and verifies each digest before moving version, minor and latest aliases,
+   signs the binary archives and model bundles, creates provenance attestations
+   and creates or resumes a draft GitHub Release. The pulled-image
    jobs verify the signature and smoke test on each architecture.
 4. Review the pulled-image jobs and release assets, write the release notes,
-   and publish the draft manually. Record any qualification evidence separately;
-   this workflow does not qualify a production model or publish model bundles.
+   and publish the draft manually. Record production qualification evidence
+   separately; the model bundles are release assets, not embedded in images.
+
+On the first publish, GHCR can create the package private. Both image configs
+carry the `org.opencontainers.image.source` label for this repository, which
+GitHub uses to link a new package to it. GitHub's documented Packages API does
+not provide a visibility update operation for this token, so the workflow
+reports private or unknown visibility without failing publication and skips
+the anonymous pulled-image jobs. A package administrator must open the
+organization's package settings, confirm the repository link and change the
+package visibility to public. Then verify both recorded image digests
+anonymously using the commands below and the pulled-image smoke procedure, or
+rerun the workflow if its certified artifacts reproduce the same digests.
+Skipped checks are not evidence that anonymous pulls succeeded.
 
 The release is bound to the dispatch commit and tag. If a publish fails after
 pushing, inspect the package and draft release before retrying; do not assume
@@ -66,7 +109,7 @@ above is exact and applies to this workflow on `main`.
 
 ## Verify a binary
 
-Download the binary for the host architecture, `SHA256SUMS`, its matching
+Download the archive for the host architecture, `SHA256SUMS`, its matching
 `.sigstore.json` bundle, and the provenance bundle from the GitHub Release.
 From the directory containing the files, replace `ARCH` with `amd64` or
 `arm64`:
@@ -74,13 +117,19 @@ From the directory containing the files, replace `ARCH` with `amd64` or
 ```sh
 sha256sum --ignore-missing -c SHA256SUMS
 cosign verify-blob \
-  --bundle munarium-lens-linux-ARCH.sigstore.json \
+  --bundle munarium-lens-linux-ARCH.tar.gz.sigstore.json \
   --certificate-identity 'https://github.com/iokaio/munarium-lens/.github/workflows/release.yml@refs/heads/main' \
   --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' \
-  munarium-lens-linux-ARCH
-gh attestation verify munarium-lens-linux-ARCH --repo iokaio/munarium-lens --bundle provenance.intoto.jsonl
-chmod +x munarium-lens-linux-ARCH
+  munarium-lens-linux-ARCH.tar.gz
+gh attestation verify munarium-lens-linux-ARCH.tar.gz --repo iokaio/munarium-lens --bundle provenance.intoto.jsonl
+mkdir lens && tar -xzf munarium-lens-linux-ARCH.tar.gz -C lens
 ```
 
-Check that the checksum command reports the downloaded binary as `OK`. The
+On Windows, verify `munarium-lens-windows-amd64.zip` and its matching signature
+and provenance using the same commands before extracting. Each archive places
+the native ONNX Runtime library beside the executable. Verify a model archive
+against `MODEL_SHA256SUMS`, its `.sigstore.json` signature and provenance before
+extracting it outside the checkout.
+
+Check that the checksum command reports the downloaded archive as `OK`. The
 checksum alone does not establish the publisher's identity.

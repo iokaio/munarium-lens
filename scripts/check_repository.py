@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+import onnxruntime_package
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -91,6 +92,14 @@ def main():
     for name in sorted(REQUIRED):
         if ROOT / name not in paths or not (ROOT / name).stat().st_size:
             findings.append(f"{name}: required governance file is missing or empty")
+    notices = ROOT / "THIRD_PARTY_NOTICES.md"
+    if notices in paths:
+        contents = notices.read_text(encoding="utf-8")
+        for item in (onnxruntime_package.VERSION, onnxruntime_package.PACKAGES["cpu"][1],
+                     onnxruntime_package.PACKAGES["cuda"][1],
+                     "ONNX Runtime", "MIT", "ThirdPartyNotices.txt"):
+            if item not in contents:
+                findings.append("THIRD_PARTY_NOTICES.md: missing pinned ONNX Runtime notice")
     if {ROOT / "AGENTS.md", ROOT / "CLAUDE.md"} <= paths and (
         (ROOT / "AGENTS.md").read_bytes() != (ROOT / "CLAUDE.md").read_bytes()
     ):
