@@ -11,6 +11,7 @@ import sys
 DIGEST = re.compile(r"sha256:([0-9a-f]{64})\Z")
 INDEX = "application/vnd.oci.image.index.v1+json"
 MANIFEST = "application/vnd.oci.image.manifest.v1+json"
+SOURCE = 'https://github.com/iokaio/munarium-lens'
 
 
 def encode(value):
@@ -52,6 +53,8 @@ def image_manifest(layout, descriptor, arch):
     config = json.loads(read_blob(layout, manifest["config"]))
     if config.get("os") != "linux" or config.get("architecture") != arch:
         raise ValueError("wrong image platform")
+    if config.get('config', {}).get('Labels', {}).get('org.opencontainers.image.source') != SOURCE:
+        raise ValueError('image source label does not link to the Lens repository')
     for layer in manifest["layers"]:
         verify_layer(layout, layer)
     return manifest
