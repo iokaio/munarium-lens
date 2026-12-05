@@ -129,6 +129,9 @@ Each item follows the accepted decisions.
 4. Serve 1,024 dimensions with no truncation, matching Server's proposed
    storage, and record precision per stage (FP32 reference first, then FP16
    or BF16 on GPU and reduced precision on CPU only after drift and quality pass).
+5. An experimental `cross-encoder` feature (not accepted, not part of this
+   path) serves three compact cross-encoder rerankers on Candle CPU FP32 for
+   comparison with pair A's reranker; see the [evaluation](reranker-eval.md).
 
 ## What LENS-2 and LENS-3 measure
 

@@ -13,7 +13,8 @@ cargo build --locked --offline
 ```
 
 To check the feature graphs as well, repeat the clippy and test commands with
-`--features fetch`, `--features qwen3` and `--features qwen3,fetch`. The
+`--features fetch`, `--features qwen3`, `--features qwen3,fetch`,
+`--features cross-encoder` and `--features cross-encoder,fetch`. The
 fetcher's tests use a local in-process HTTP server on `127.0.0.1` and never
 contact Hugging Face or GitHub. With [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
 installed, `cargo deny check` and `cargo deny --all-features check` apply the
@@ -117,6 +118,47 @@ The opt-in test compares both models with their model cards:
 ```sh
 LENS_QWEN3_TEST_DIR=models cargo test --release --features qwen3 -- --ignored --nocapture
 ```
+
+## Compact cross-encoder rerankers (experimental feature)
+
+The `cross-encoder` feature adds one reranking backend for small sequence
+classifiers on Candle, CPU, FP32: `mixedbread-ai/mxbai-rerank-xsmall-v1`
+(DeBERTa-v2), `Alibaba-NLP/gte-reranker-modernbert-base` (ModernBERT) and
+`cross-encoder/ms-marco-MiniLM-L6-v2` (BERT). It is off by default, reranking
+only (an embedding stage set to `cross-encoder` is refused), unpublished and
+unqualified. The results and limits are in the
+[evaluation report](../design/reranker-eval.md). Fetch the public files at
+the pinned revisions into a directory outside the repository, then write the
+manifest with `--backend cross-encoder`; the recorded manifests and revisions
+are under [`docs/design/reranker-eval-manifests`](../design/reranker-eval-manifests):
+
+```sh
+python scripts/lens_manifest.py --backend cross-encoder --stage reranking --served-model mxbai-rerank-xsmall-v1-f32 --repository mixedbread-ai/mxbai-rerank-xsmall-v1 --revision b5c6e9da73abc3711f593f705371cdbe9e0fe422 models/mxbai-rerank-xsmall-v1
+cargo build --locked --release --features cross-encoder
+LENS_RERANKING_BACKEND=cross-encoder LENS_RERANKING_ARTIFACTS=models/mxbai-rerank-xsmall-v1 LENS_RERANKING_MANIFEST_SHA256=<digest> \
+  target/release/munarium-lens
+```
+
+The backend reads `architectures[0]` from `config.json` and refuses anything
+but the three architectures above. A score is the model's raw single-label
+logit; higher is more relevant and the scale differs per model. Send the plain
+query: these models have no instruction, so the Server's rerank instruction
+must be empty. Each pair is truncated to the model's
+`max_position_embeddings` (512 for mxbai and MiniLM, 8,192 for gte), the
+document first, so a long document loses its tail without an error. Raise
+`LENS_MAX_INPUT_TOKENS` (default 512) to let gte see more; Lens refuses a
+value above the model's positions at load. The MiniLM model was trained on
+MS MARCO, whose terms are non-commercial research; it is an evaluation
+baseline and needs a licence review before it could ship. The opt-in test
+checks all three against reference outputs from the models' documented
+examples:
+
+```sh
+LENS_CROSS_ENCODER_TEST_DIR=models cargo test --release --features cross-encoder -- --ignored --nocapture
+```
+
+`scripts/rerank_eval.py` runs the CPU-indicative comparison against the
+Qwen3 reranker.
 
 ## Fetching a published bundle
 

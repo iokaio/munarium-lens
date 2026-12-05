@@ -10,7 +10,9 @@ embeddings and reranking with request limits and typed refusals. The default
 build includes the deterministic reference backend for tests and protocol
 checks. The opt-in `qwen3` build serves Qwen3-Embedding-0.6B at 1,024 dimensions
 and Qwen3-Reranker-0.6B on [Candle CPU](docs/design/model-runtime.md), with
-instruction prefixes owned by Server. The [pool bearer profile](docs/ops/serving.md#service-authentication)
+instruction prefixes owned by Server. The experimental, off-by-default `cross-encoder`
+feature adds three compact rerankers for [evaluation](docs/design/reranker-eval.md);
+it is unpublished and not a supported profile. The [pool bearer profile](docs/ops/serving.md#service-authentication)
 is available for review. Both stages are disabled and the listener is
 loopback-only by default.
 The tests need no model weights, GPU, credentials or Server.
