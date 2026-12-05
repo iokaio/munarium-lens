@@ -187,5 +187,10 @@ adds the fetcher. No image contains weights. The default listener and stages
 remain disabled as described above; use the [service bearer](../ops/serving.md#service-authentication)
 when exposing the service beyond loopback.
 
+For the CUDA image with `--gpus all`, mount each stage's FP16 bundle read-only
+and set its `LENS_*_ARTIFACTS` and `LENS_*_MANIFEST_SHA256` to that bundle and
+its FP16 digest from the runtime page. With no GPU, auto mode needs INT8 mounts
+instead, or use configured fetch bundles to resolve the precision at startup.
+
 Before building an image, place the verified NuGet package in the build context:
 run `python scripts/onnxruntime_package.py --kind cpu --platform linux-x64 --output /tmp/lens-ort --verify-signature --save-package ort-package.nupkg` for the CPU image. For the CUDA image, use `--kind cuda` with the same platform and output options. The Dockerfile verifies the package digest again before extraction. Remove the local package after the build.

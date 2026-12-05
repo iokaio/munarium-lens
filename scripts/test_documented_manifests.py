@@ -11,10 +11,11 @@ ROOT = Path(__file__).resolve().parents[1]
 class DocumentedManifestTests(unittest.TestCase):
     def test_all_documented_model_manifest_digests(self):
         manifests = ROOT / 'docs/design/gte-manifests'
-        digests = {
-            path.stem: hashlib.sha256(path.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
-            for path in manifests.glob('*.json')
-        }
+        digests = {}
+        for path in manifests.glob('*.json'):
+            data = path.read_bytes()
+            self.assertNotIn(b'\r\n', data, f'{path} must use LF bytes')
+            digests[path.stem] = hashlib.sha256(data).hexdigest()
         self.assertEqual(len(digests), 4)
         runtime = (ROOT / 'docs/design/model-runtime.md').read_text(encoding='utf-8')
         for name, digest in digests.items():

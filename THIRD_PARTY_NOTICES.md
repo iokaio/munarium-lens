@@ -25,14 +25,14 @@ and [Alibaba-NLP/gte-reranker-modernbert-base](https://huggingface.co/Alibaba-NL
 are attributed to Alibaba-NLP. Both cards declare Apache-2.0; neither
 upstream repository contains a LICENSE file. The [Apache-2.0 license](LICENSE)
 is included here. Training-data provenance review remains pending, with the
-maintainer's acceptance of shipping before it. The operator supplies the
-weights and tokenizer; no model weights are included in the repository or
-image.
+maintainer's acceptance of shipping before it. The repository and images contain no weights. Release model bundles redistribute
+the Alibaba-NLP weights and tokenizers and carry this attribution and the
+Apache-2.0 licence text.
 
-The planned CPU INT8 and CUDA FP16 exports come from those same model
+The CPU INT8 and CUDA FP16 exports come from those same model
 repositories and carry the same stated model-card attribution and licence.
 INT8 model manifests and fetch pins are included; the backend serves INT8 on
-CPU. CUDA FP16 qualification remains pending.
+CPU. CUDA FP16 has passed a local pilot; production qualification remains pending.
 
 Microsoft [ONNX Runtime](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.31.0)
 1.31.0 is licensed under MIT. The CPU NuGet package SHA-256 is

@@ -58,4 +58,5 @@ jobs:
       - run: cargo fetch --locked
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --offline --all-targets --features "${{ matrix.features }}" -- -D warnings
+      - run: cargo test --locked --offline --features "${{ matrix.features }}"
       - run: cargo build --locked --offline --features "${{ matrix.features }}"
