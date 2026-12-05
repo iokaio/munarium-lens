@@ -1,26 +1,99 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Verified gte ModernBERT ONNX inference on CPU.
+//! Verified gte ModernBERT ONNX inference.
 use crate::backend::{BackendError, EmbeddingBackend, RerankingBackend, ServedIdentity};
+use crate::config::Device;
 use crate::manifest::{self, ArtifactError, Expected};
+use ort::{environment::Environment, session::Session, value::Tensor};
 use std::path::Path;
+use std::sync::{Mutex, OnceLock};
 use tokenizers::{Tokenizer, TruncationDirection, TruncationParams, TruncationStrategy};
-use tract_onnx::prelude::*;
 
-const ONNX: &str = "onnx/model_fp16.onnx";
-const EMBED_FILES: &[&str] = &[
-    "config.json",
-    "tokenizer.json",
-    ONNX,
-    "modules.json",
-    "1_Pooling/config.json",
+const INT8: &str = "onnx/model_int8.onnx";
+const FP16: &str = "onnx/model_fp16.onnx";
+// Tiny parameter-free ONNX Relu graph used only to probe CUDA execution.
+#[cfg(feature = "cuda")]
+const CUDA_PROBE: &[u8] = &[
+    8, 8, 58, 67, 10, 12, 10, 1, 120, 18, 1, 121, 34, 4, 82, 101, 108, 117, 18, 17, 108, 101, 110,
+    115, 45, 100, 101, 118, 105, 99, 101, 45, 112, 114, 111, 98, 101, 90, 15, 10, 1, 120, 18, 10,
+    10, 8, 8, 1, 18, 4, 10, 2, 8, 1, 98, 15, 10, 1, 121, 18, 10, 10, 8, 8, 1, 18, 4, 10, 2, 8, 1,
+    66, 4, 10, 0, 16, 17,
 ];
-const RERANK_FILES: &[&str] = &["config.json", "tokenizer.json", ONNX];
+
+pub(crate) fn pin(embedding: bool, device: Device) -> (&'static str, &'static [u8], &'static str) {
+    match (embedding, device) {
+        (true, Device::Cpu) => (
+            "gte-modernbert-base-int8",
+            include_bytes!("../docs/design/gte-manifests/gte-modernbert-base-int8.json"),
+            "e7f32e3c00f91d699e8c43b53106206bcc72bb22",
+        ),
+        (true, _) => (
+            "gte-modernbert-base-f16",
+            include_bytes!("../docs/design/gte-manifests/gte-modernbert-base-f16.json"),
+            "e7f32e3c00f91d699e8c43b53106206bcc72bb22",
+        ),
+        (false, Device::Cpu) => (
+            "gte-reranker-modernbert-base-int8",
+            include_bytes!("../docs/design/gte-manifests/gte-reranker-modernbert-base-int8.json"),
+            "f7481e6055501a30fb19d090657df9ec1f79ab2c",
+        ),
+        (false, _) => (
+            "gte-reranker-modernbert-base-f16",
+            include_bytes!("../docs/design/gte-manifests/gte-reranker-modernbert-base-f16.json"),
+            "f7481e6055501a30fb19d090657df9ec1f79ab2c",
+        ),
+    }
+}
+
+fn environment() -> Result<&'static Environment, ArtifactError> {
+    static ENV: OnceLock<Option<Environment>> = OnceLock::new();
+    ENV.get_or_init(|| {
+        let executable = std::env::current_exe().ok()?;
+        let name = if cfg!(windows) {
+            "onnxruntime.dll"
+        } else {
+            "libonnxruntime.so"
+        };
+        let path = executable.parent()?.join(name);
+        ort::init_from(path).ok()?.build().ok()
+    })
+    .as_ref()
+    .ok_or(ArtifactError::LoadFailed)
+}
+
+pub(crate) fn cuda_usable() -> bool {
+    #[cfg(feature = "cuda")]
+    {
+        let Ok(env) = environment() else { return false };
+        let Ok(builder) = Session::builder(env) else {
+            return false;
+        };
+        let Ok(builder) =
+            builder.with_execution_providers([ort::ep::CUDA::default().build().error_on_failure()])
+        else {
+            return false;
+        };
+        let Ok(mut builder) = builder.with_disable_cpu_fallback() else {
+            return false;
+        };
+        let Ok(mut session) = builder.commit_from_memory(CUDA_PROBE) else {
+            return false;
+        };
+        let Ok(input) = Tensor::from_array(([1usize], vec![1.0_f32])) else {
+            return false;
+        };
+        session.run(ort::inputs![input]).is_ok()
+    }
+    #[cfg(not(feature = "cuda"))]
+    {
+        false
+    }
+}
 
 pub(crate) struct Gte {
     identity: ServedIdentity,
     tokenizer: Tokenizer,
-    model: std::sync::Arc<TypedRunnableModel>,
+    model: Mutex<Session>,
 }
 
 fn validate_config(config: &[u8], max_tokens: usize) -> Result<(), ArtifactError> {
@@ -99,32 +172,34 @@ impl Gte {
         digest: &[u8; 32],
         max_tokens: usize,
         embedding: bool,
+        device: Device,
     ) -> Result<Self, ArtifactError> {
-        let (name, pinned_manifest): (&str, &[u8]) = if embedding {
-            (
-                "gte-modernbert-base-f16",
-                include_bytes!("../docs/design/gte-manifests/gte-modernbert-base-f16.json"),
-            )
-        } else {
-            (
-                "gte-reranker-modernbert-base-f16",
-                include_bytes!(
-                    "../docs/design/gte-manifests/gte-reranker-modernbert-base-f16.json"
-                ),
-            )
-        };
+        let (name, pinned_manifest, _) = pin(embedding, device);
         if manifest::sha256(pinned_manifest) != *digest {
             return Err(ArtifactError::ManifestProfileMismatch);
         }
         let stage = if embedding { "embedding" } else { "reranking" };
-        let files = if embedding { EMBED_FILES } else { RERANK_FILES };
+        let onnx = if device == Device::Cpu { INT8 } else { FP16 };
+        let embed_files = [
+            "config.json",
+            "tokenizer.json",
+            onnx,
+            "modules.json",
+            "1_Pooling/config.json",
+        ];
+        let rerank_files = ["config.json", "tokenizer.json", onnx];
+        let files: &[&str] = if embedding {
+            &embed_files
+        } else {
+            &rerank_files
+        };
         let mut verified = manifest::verify_directory(
             directory,
             digest,
             Expected {
                 stage,
                 backend: "gte",
-                precision: "f16",
+                precision: if device == Device::Cpu { "int8" } else { "f16" },
                 dimensions: if embedding { Some(768) } else { None },
                 required: files,
             },
@@ -140,11 +215,22 @@ impl Gte {
             )?;
         }
         let tokenizer = parse_tokenizer(&verified.take("tokenizer.json")?, max_tokens, embedding)?;
-        let data = verified.take(ONNX)?;
-        let model = tract_onnx::onnx()
-            .model_for_read(&mut data.as_slice())
-            .and_then(|m| m.into_optimized())
-            .and_then(|m| m.into_runnable())
+        let data = verified.take(onnx)?;
+        let builder = Session::builder(environment()?).map_err(|_| ArtifactError::LoadFailed)?;
+        #[cfg(feature = "cuda")]
+        let builder = if device == Device::Cuda {
+            let builder = builder
+                .with_execution_providers([ort::ep::CUDA::default().build().error_on_failure()])
+                .map_err(|_| ArtifactError::LoadFailed)?;
+            builder
+                .with_disable_cpu_fallback()
+                .map_err(|_| ArtifactError::LoadFailed)?
+        } else {
+            builder
+        };
+        let mut builder = builder;
+        let model = builder
+            .commit_from_memory(&data)
             .map_err(|_| ArtifactError::LoadFailed)?;
         Ok(Self {
             identity: ServedIdentity {
@@ -155,7 +241,7 @@ impl Gte {
                 manifest_sha256: Some(verified.manifest_sha256),
             },
             tokenizer,
-            model,
+            model: Mutex::new(model),
         })
     }
     fn encode(&self, query: &str, doc: Option<&str>) -> Result<Vec<i64>, BackendError> {
@@ -170,19 +256,18 @@ impl Gte {
         if ids.is_empty() {
             return Err(BackendError::Unavailable);
         }
-        let input =
-            Tensor::from_shape(&[1, ids.len()], ids).map_err(|_| BackendError::Unavailable)?;
-        let mask = Tensor::from_shape(&[1, ids.len()], &vec![1_i64; ids.len()])
+        let input = Tensor::from_array(([1usize, ids.len()], ids.to_vec()))
             .map_err(|_| BackendError::Unavailable)?;
-        let output = self
-            .model
-            .run(tvec!(input.into(), mask.into()))
+        let mask = Tensor::from_array(([1usize, ids.len()], vec![1_i64; ids.len()]))
             .map_err(|_| BackendError::Unavailable)?;
-        let tensor = output.first().ok_or(BackendError::Unavailable)?;
-        let view = tensor
-            .to_plain_array_view::<f32>()
+        let mut model = self.model.lock().map_err(|_| BackendError::Unavailable)?;
+        let output = model
+            .run(ort::inputs![input, mask])
             .map_err(|_| BackendError::Unavailable)?;
-        Ok(view.iter().copied().collect())
+        let (_, values) = output[0]
+            .try_extract_tensor::<f32>()
+            .map_err(|_| BackendError::Unavailable)?;
+        Ok(values.to_vec())
     }
 }
 impl EmbeddingBackend for Gte {
@@ -269,7 +354,7 @@ mod tests {
 
     #[test]
     fn refuses_an_unpinned_manifest_before_loading() {
-        let result = Gte::load(Path::new("not-used"), &[0; 32], 512, true);
+        let result = Gte::load(Path::new("not-used"), &[0; 32], 512, true, Device::Cpu);
         assert!(matches!(
             result,
             Err(ArtifactError::ManifestProfileMismatch)
@@ -298,7 +383,14 @@ mod tests {
         let embedding = root.join("gte-embedding");
         let reranker = root.join("gte-reranker");
         let manifest = std::fs::read(embedding.join("lens-manifest.json")).unwrap();
-        let model = Gte::load(&embedding, &manifest::sha256(&manifest), 512, true).unwrap();
+        let model = Gte::load(
+            &embedding,
+            &manifest::sha256(&manifest),
+            512,
+            true,
+            Device::Cpu,
+        )
+        .unwrap();
         let vectors = model
             .embed(&["A synthetic public search query.".into()])
             .unwrap();
@@ -307,19 +399,25 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(expected.len(), 768);
-        for (v, expected) in vectors[0].iter().zip(expected) {
-            assert!((v - expected).abs() < 0.001, "{v} vs {expected}");
-        }
+        let cosine: f32 = vectors[0].iter().zip(expected).map(|(v, e)| v * e).sum();
+        assert!(cosine > 0.95, "INT8/FP32 cosine {cosine}");
         assert!((vectors[0].iter().map(|v| v * v).sum::<f32>() - 1.0).abs() < 1e-5);
         drop(model);
         let manifest = std::fs::read(reranker.join("lens-manifest.json")).unwrap();
-        let model = Gte::load(&reranker, &manifest::sha256(&manifest), 512, false).unwrap();
+        let model = Gte::load(
+            &reranker,
+            &manifest::sha256(&manifest),
+            512,
+            false,
+            Device::Cpu,
+        )
+        .unwrap();
         let score = model
             .score(
                 "how to implement quick sort in python?",
                 &["Introduction of quick sort".into()],
             )
             .unwrap()[0];
-        assert!((score - 2.4612145).abs() < 0.02, "{score}");
+        assert!((score - 2.2028797).abs() < 0.02, "{score}");
     }
 }

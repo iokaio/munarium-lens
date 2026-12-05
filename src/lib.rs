@@ -204,7 +204,41 @@ fn load_stage<T>(
 }
 
 #[cfg(feature = "gte")]
-fn load_gte(config: &Config, embedding: bool) -> Option<Arc<gte::Gte>> {
+fn select_gte_bundle(
+    embedding: bool,
+    device: Device,
+    requested: &StageBundle,
+    artifacts: &StageArtifacts,
+    cache: &ModelCache,
+) -> Option<(StageBundle, StageArtifacts)> {
+    let cpu = gte::pin(embedding, Device::Cpu);
+    let cuda = gte::pin(embedding, Device::Cuda);
+    let original = if requested.bundle == cpu.0 {
+        cpu
+    } else if requested.bundle == cuda.0 {
+        cuda
+    } else {
+        return None;
+    };
+    if requested.revision != original.2 || artifacts.manifest_sha256 != manifest::sha256(original.1)
+    {
+        return None;
+    }
+    let selected = gte::pin(embedding, device);
+    Some((
+        StageBundle {
+            bundle: selected.0.to_owned(),
+            revision: selected.2.to_owned(),
+        },
+        StageArtifacts {
+            directory: cache.directory.join(selected.0),
+            manifest_sha256: manifest::sha256(selected.1),
+        },
+    ))
+}
+
+#[cfg(feature = "gte")]
+fn load_gte(config: &Config, embedding: bool, device: Device) -> Option<Arc<gte::Gte>> {
     let (stage, artifacts, bundle) = if embedding {
         (
             "embedding",
@@ -218,14 +252,36 @@ fn load_gte(config: &Config, embedding: bool) -> Option<Arc<gte::Gte>> {
             config.reranking_bundle.as_ref(),
         )
     };
-    let model = load_stage(stage, config, bundle, artifacts, || {
-        gte::Gte::load(
-            &artifacts.directory,
-            &artifacts.manifest_sha256,
-            config.limits.max_input_tokens,
-            embedding,
-        )
-    })?;
+    // A configured gte bundle identifies a model family. Resolve its pinned
+    // precision before attempting any local load or network fetch.
+    let mut selected_artifacts = artifacts.clone();
+    let mut selected_bundle = bundle.cloned();
+    if let Some(requested) = bundle {
+        let cache = config.model_cache.as_ref()?;
+        let (bundle, artifacts) =
+            select_gte_bundle(embedding, device, requested, artifacts, cache)?;
+        selected_artifacts = artifacts;
+        selected_bundle = Some(bundle);
+    }
+    let model = load_stage(
+        stage,
+        config,
+        selected_bundle.as_ref(),
+        &selected_artifacts,
+        || {
+            gte::Gte::load(
+                &selected_artifacts.directory,
+                &selected_artifacts.manifest_sha256,
+                config.limits.max_input_tokens,
+                embedding,
+                device,
+            )
+        },
+    )?;
+    eprintln!(
+        "Lens {stage} precision: {}",
+        if device == Device::Cpu { "int8" } else { "f16" }
+    );
     Some(Arc::new(model))
 }
 
@@ -234,8 +290,9 @@ impl AppState {
     /// the artifacts, so call this off the async runtime.
     fn from_config(config: &Config) -> Self {
         let limits = config.limits.clone();
-        // This build has no CUDA provider. Once it is available, the probe
-        // must include provider registration and a successful startup run.
+        #[cfg(feature = "gte")]
+        let selected_device = config.device.resolve(gte::cuda_usable);
+        #[cfg(not(feature = "gte"))]
         let selected_device = config.device.resolve(|| false);
         if selected_device.is_none() {
             eprintln!("Lens device selection failed");
@@ -262,17 +319,8 @@ impl AppState {
                 Device::Auto => unreachable!("automatic device must be resolved"),
             }
         );
-        // The current tract backend only serves FP16 on CPU. Do not load or
-        // fetch it when the selected CPU profile requires INT8 instead.
         #[cfg(feature = "gte")]
-        let load_selected_gte = |embedding| {
-            if selected_device == Device::Cpu {
-                eprintln!("Lens gte precision: int8 (backend unavailable)");
-                None
-            } else {
-                load_gte(config, embedding)
-            }
-        };
+        let load_selected_gte = |embedding| load_gte(config, embedding, selected_device);
         let admission =
             || Admission::new(limits.max_in_flight, limits.max_queue, limits.queue_timeout);
         let embedding: Option<Arc<dyn EmbeddingBackend>> = match config.embedding {
@@ -910,7 +958,7 @@ mod tests {
 
     #[cfg(all(feature = "gte", feature = "fetch"))]
     #[test]
-    fn automatic_cpu_selection_does_not_fetch_the_wrong_precision() {
+    fn mismatched_bundle_does_not_fetch() {
         use crate::fetch::tests::{BUNDLE, REVISION, TestServer, UseEndpoints};
         use crate::manifest::tests::Scratch;
         let (hf, gh) = (TestServer::start(), TestServer::start());
@@ -933,6 +981,40 @@ mod tests {
         let state = AppState::from_config(&config);
         assert!(matches!(state.embedding, StageState::Failed));
         assert!(hf.hits().is_empty() && gh.hits().is_empty());
+    }
+
+    #[cfg(feature = "gte")]
+    #[test]
+    fn device_selection_resolves_the_matching_verified_bundle() {
+        for embedding in [true, false] {
+            let original = gte::pin(embedding, Device::Cuda);
+            let request = StageBundle {
+                bundle: original.0.into(),
+                revision: original.2.into(),
+            };
+            let artifacts = StageArtifacts {
+                directory: "unused".into(),
+                manifest_sha256: manifest::sha256(original.1),
+            };
+            let cache = ModelCache {
+                directory: "cache".into(),
+                file_timeout: Duration::from_secs(1),
+                proxy: None,
+            };
+            for device in [Device::Cpu, Device::Cuda] {
+                let expected = gte::pin(embedding, device);
+                let (bundle, resolved) =
+                    select_gte_bundle(embedding, device, &request, &artifacts, &cache).unwrap();
+                assert_eq!(bundle.bundle, expected.0);
+                assert_eq!(resolved.manifest_sha256, manifest::sha256(expected.1));
+                assert_eq!(resolved.directory, cache.directory.join(expected.0));
+            }
+            let bad = StageArtifacts {
+                manifest_sha256: [0; 32],
+                ..artifacts
+            };
+            assert!(select_gte_bundle(embedding, Device::Cpu, &request, &bad, &cache).is_none());
+        }
     }
 
     #[cfg(all(feature = "gte", feature = "fetch"))]
@@ -1012,7 +1094,7 @@ mod tests {
 
     #[cfg(feature = "gte")]
     #[tokio::test]
-    async fn cpu_profiles_do_not_serve_the_obsolete_fp16_backend() {
+    async fn gte_without_artifacts_fails_readiness_on_cpu() {
         for device in [Device::Auto, Device::Cpu] {
             let config = Config {
                 device,

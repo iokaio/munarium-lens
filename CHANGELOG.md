@@ -3,9 +3,9 @@
 ## Unreleased
 
 - Prepare the Lens 1.5.1 release.
-- Parse `LENS_DEVICE=auto|cpu|cuda` with `auto` as the default. Device and
-  precision selection is pending the ONNX Runtime backend; configured gte
-  stages currently fail readiness instead of loading the wrong precision.
+- Select INT8 CPU or FP16 CUDA with `LENS_DEVICE=auto|cpu|cuda` (`auto` by
+  default). CPU uses ONNX Runtime 1.31.1; CUDA remains under qualification.
+  The native library is installed from a pinned, verified NuGet package.
 
 - Pin Rust 1.100.1 for local builds and the Docker builder, including the
   builder image digest sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915.
@@ -13,8 +13,8 @@
   was yanked.
 
 - Select the Alibaba-NLP gte ModernBERT embedding and reranking pair from
-  pinned FP16 ONNX exports. The default `gte` feature uses static tract CPU
-  inference; embeddings are 768-dimensional. The optional `fetch` feature
+  pinned INT8 and FP16 ONNX exports. The default `gte` feature uses `ort`;
+  embeddings are 768-dimensional. The optional `fetch` feature
   verifies both pinned upstream bundles, with fixed HTTPS sources and proxy
   support. Models and weights are not shipped in the repository or image.
 - Retain the manifest verification, bounded admission, service authentication,
