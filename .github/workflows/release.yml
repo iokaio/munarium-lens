@@ -323,7 +323,8 @@ jobs:
           curl -fsSL -o "$archive" "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-${TRIVY_ARCH}.tar.gz"
           echo "$TRIVY_SHA  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" trivy
-          "$RUNNER_TEMP/trivy" image --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 lens:certify
+          "$RUNNER_TEMP/trivy" image --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 --format json --output "$RUNNER_TEMP/trivy-report.json" lens:certify
+          python3 scripts/check_trivy_report.py "$RUNNER_TEMP/trivy-report.json" debian
           printf 'architecture=%s\nimage=%s\nsource=%s\nchecks=lens-cpu,smoke,trivy\n' "$ARCH" "$DIGEST" "$GITHUB_SHA" > "evidence-$ARCH.txt"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -366,7 +367,8 @@ jobs:
           curl -fsSL -o "$archive" 'https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz'
           echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  '"$archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" trivy
-          "$RUNNER_TEMP/trivy" image --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 lens:cuda-certify
+          "$RUNNER_TEMP/trivy" image --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 --format json --output "$RUNNER_TEMP/trivy-report.json" lens:cuda-certify
+          python3 scripts/check_trivy_report.py "$RUNNER_TEMP/trivy-report.json" ubuntu
           printf 'architecture=amd64\nimage=%s\nsource=%s\nchecks=cuda-build,smoke-no-gpu,trivy\n' "$CUDA_DIGEST" "$GITHUB_SHA" > evidence-cuda.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
