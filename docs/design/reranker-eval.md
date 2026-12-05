@@ -256,7 +256,8 @@ testing.” The minimum
 is a loss of 0.04140 from perfect agreement, exceeding the maintainer's 0.01
 reporting threshold. These inputs are synthetic and are not a retrieval
 quality qualification. The maintainer's decision retains INT8 as the CPU
-default. Device-specific serving is not implemented yet.
+default. At the time of this pilot, device-specific serving was not yet
+implemented; the later CUDA 13 pilot below validates the implemented selection.
 
 The reranker comparison used the same 70-query `chunk` fixture and BM25
 candidates as the FP16 pilot, with the two exports run through the exploratory

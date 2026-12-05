@@ -86,6 +86,28 @@ class ReleaseWorkflowLintTest < Minitest::Test
     refute_empty check(doc)
   end
 
+  def test_plan_allows_read_only_packages_without_publish_environment
+    doc = workflow
+    doc['jobs']['plan'] = { 'permissions' => { 'contents' => 'read', 'packages' => 'read' },
+                            'steps' => [{ 'env' => { 'GH_TOKEN' => '${{ github.token }}' } }] }
+    assert_empty check(doc)
+  end
+
+  def test_reconciled_workflow_uses_read_only_plan_and_anonymous_pull_checks
+    doc = YAML.safe_load_file('.github/workflows/release.yml', aliases: false)
+    plan = doc['jobs']['plan']
+    assert_equal 'read', plan['permissions']['packages']
+    package_step = plan['steps'].find { |step| step['name'] == 'Check release tags through GitHub Packages' }
+    assert_equal '${{ github.token }}', package_step['env']['GH_TOKEN']
+    refute_match(/docker\s+login/, ReleaseWorkflowLint.strings(plan).join(' '))
+    %w[verify-pulled verify-pulled-cuda].each do |name|
+      job = doc['jobs'][name]
+      assert_includes job['if'], "needs.publish.outputs.public == 'true'"
+      combined = ReleaseWorkflowLint.strings(job).join(' ')
+      refute_match(/docker\s+login|GH_TOKEN|github\.token|secrets\./i, combined)
+    end
+  end
+
   def test_guard_can_be_conjoined_but_not_bypassed
     doc = workflow
     doc['jobs']['publish']['if'] = "inputs.publish && github.ref == 'refs/heads/main'"

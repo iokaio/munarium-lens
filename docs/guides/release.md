@@ -1,11 +1,11 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Releasing Lens
 
-**Release is blocked.** A failing step prevents rehearsal and publication
-until the reconciled workflow is independently reviewed and tested end to end.
-The anonymous GHCR check currently receives 403; a missing package and a
-private package are indistinguishable to that check. Resolve public registry
-access before enabling it. The crate is not published.
+The 1.5.1 workflow is ready for a maintainer-run rehearsal after the change
+merges to `main`. It uses the read-only GitHub Packages API for its preflight;
+a package API 404 means this is the first release, while other API errors
+stop the run. Publication and production qualification remain separate
+maintainer decisions. The crate is not published.
 
 The target 1.5.1 release must provide:
 
@@ -26,14 +26,14 @@ The target 1.5.1 release must provide:
   tests covering the actual CPU and CUDA artifacts, with Windows and native
   Linux builds included. The CUDA build is compile-only on hosted CI; local
   GPU and no-GPU Docker qualification is required separately.
-- Registry publication checks the version and latest ordering anonymously,
+- Registry publication checks the version and latest ordering through the
+  authenticated read-only Packages API,
   publishes an immutable revision tag, signs and verifies its digest before
   moving aliases, and permits retries only when existing immutable tags match
   the certified digest. This path has local unit tests but has not been run
   against a public release registry.
 
-The previous workflow's `0.0.0` version may be rehearsed but cannot be
-published; the present release block applies to rehearsals as well.
+Version `0.0.0` may be rehearsed but cannot be published.
 
 ## Before a run
 
@@ -48,9 +48,8 @@ annotated tag `vX.Y.Z` pointing at the dispatch commit under the tag ruleset.
 The maintainer must configure the `release` environment to permit only `main`,
 require a reviewer, and disallow administrator bypass. The
 workflow uses its own GitHub token for GHCR; it needs no stored registry
-secret. The anonymous registry preflight requires the GHCR package to be
-publicly readable before dispatch; a 403 is refused rather than treated as a
-missing package.
+secret. The plan job has `packages: read` and uses its job token; no registry
+login or package write is needed for rehearsal.
 
 ## Rehearse and publish
 
@@ -75,6 +74,18 @@ missing package.
 4. Review the pulled-image jobs and release assets, write the release notes,
    and publish the draft manually. Record production qualification evidence
    separately; the model bundles are release assets, not embedded in images.
+
+On the first publish, GHCR can create the package private. Both image configs
+carry the `org.opencontainers.image.source` label for this repository, which
+GitHub uses to link a new package to it. GitHub's documented Packages API does
+not provide a visibility update operation for this token, so the workflow
+reports private or unknown visibility without failing publication and skips
+the anonymous pulled-image jobs. A package administrator must open the
+organization's package settings, confirm the repository link and change the
+package visibility to public. Then verify both recorded image digests
+anonymously using the commands below and the pulled-image smoke procedure, or
+rerun the workflow if its certified artifacts reproduce the same digests.
+Skipped checks are not evidence that anonymous pulls succeeded.
 
 The release is bound to the dispatch commit and tag. If a publish fails after
 pushing, inspect the package and draft release before retrying; do not assume

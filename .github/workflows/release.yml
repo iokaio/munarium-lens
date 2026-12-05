@@ -25,6 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+      packages: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
       sha: ${{ steps.plan.outputs.sha }}
@@ -39,20 +40,17 @@ jobs:
             echo 'Release dispatch must use main.' >&2
             exit 1
           fi
-      - name: Block release until the device runtime is qualified
-        run: |
-          echo 'Release blocked: implement and verify the pinned ONNX Runtime, CPU INT8 and CUDA FP16 artifacts before enabling this workflow.' >&2
-          exit 1
       - id: plan
         env:
           VERSION: ${{ inputs.version }}
           PUBLISH: ${{ inputs.publish }}
         run: python3 scripts/release_plan.py
-      - name: Check public release tags anonymously
+      - name: Check release tags through GitHub Packages
         env:
           VERSION: ${{ inputs.version }}
           REVISION: ${{ github.sha }}
           PUBLISH: ${{ inputs.publish }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           args=()
@@ -434,6 +432,7 @@ jobs:
     outputs:
       digest: ${{ needs.assemble.outputs.digest }}
       cuda_digest: ${{ needs.assemble.outputs.cuda_digest }}
+      public: ${{ steps.visibility.outputs.public }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -524,9 +523,14 @@ jobs:
           set -euo pipefail
           cp "$ATTESTATION" dist/provenance.intoto.jsonl
           python3 scripts/release_github.py --version "$VERSION" dist/SHA256SUMS dist/munarium-lens-linux-*.tar.gz dist/munarium-lens-linux-*.tar.gz.sigstore.json dist/munarium-lens-windows-amd64.zip dist/munarium-lens-windows-amd64.zip.sigstore.json "$RUNNER_TEMP"/lens-model-assets/MODEL_SHA256SUMS "$RUNNER_TEMP"/lens-model-assets/model-* dist/provenance.intoto.jsonl dist/release-evidence.txt
+      - id: visibility
+        name: Report one-time package visibility requirement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_visibility.py
 
   verify-pulled:
-    if: inputs.publish
+    if: inputs.publish && needs.publish.outputs.public == 'true'
     needs: [publish, plan]
     strategy:
       fail-fast: false
@@ -556,7 +560,7 @@ jobs:
           curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null
 
   verify-pulled-cuda:
-    if: inputs.publish
+    if: inputs.publish && needs.publish.outputs.public == 'true'
     needs: [publish, plan]
     runs-on: ubuntu-24.04
     permissions:
