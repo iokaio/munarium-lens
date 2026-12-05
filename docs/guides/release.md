@@ -44,6 +44,12 @@ licence files for the libraries it ships. The CUDA image uses the pinned
 unmodified NVIDIA image had HIGH findings. Both images remain subject to the
 unchanged HIGH and CRITICAL vulnerability gate.
 
+In the local CUDA 13.1.1 image check, a GTX 1650 Ti selected both FP16
+models with `--gpus all`; the embedding matched the earlier FP16 output
+and the reranker returned 2.46094. Without GPU access the same image selected
+both INT8 CPU models. These are single-host smoke checks, not production
+qualification.
+
 ## Before a run
 
 Merge the release workflow and the intended version into protected `main`.
