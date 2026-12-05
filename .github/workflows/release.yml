@@ -16,6 +16,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: lens-release-${{ github.repository }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   plan:
     runs-on: ubuntu-24.04
@@ -29,6 +33,12 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Require dispatch from main
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo 'Release dispatch must use main.' >&2
+            exit 1
+          fi
       - name: Block release until the device runtime is qualified
         run: |
           echo 'Release blocked: implement and verify the pinned ONNX Runtime, CPU INT8 and CUDA FP16 artifacts before enabling this workflow.' >&2

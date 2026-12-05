@@ -62,6 +62,15 @@ class PlanTest(unittest.TestCase):
             run.return_value.returncode = 0
             main()
 
+    def test_non_main_fails_before_network_or_tag_lookup(self):
+        env = {"VERSION": "1.2.3", "PUBLISH": "false", "GITHUB_REF": "refs/heads/other",
+               "GITHUB_SHA": "a" * 40}
+        with (patch.dict("os.environ", env),
+              patch("release_plan.urllib.request.urlopen", side_effect=AssertionError("network")),
+              patch("release_plan.command", side_effect=AssertionError("tag lookup"))):
+            with self.assertRaisesRegex(ValueError, "dispatch must use main"):
+                main()
+
     def test_latest_failed_check_blocks(self):
         args = copy.deepcopy(self.args)
         bad = copy.deepcopy(args[8][0]["check_runs"][0])

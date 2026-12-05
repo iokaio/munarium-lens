@@ -26,6 +26,11 @@ The target 1.5.1 release must provide:
   tests covering the actual CPU and CUDA artifacts, with Windows and native
   Linux builds included. The CUDA build is compile-only on hosted CI; local
   GPU and no-GPU Docker qualification is required separately.
+- Registry publication must check the version and latest ordering anonymously,
+  publish an immutable revision tag, sign and verify its digest before moving
+  aliases, and permit retries only when existing immutable tags match the
+  certified digest. The existing publication steps do not yet implement these
+  checks and must not be used until they are hardened and tested.
 
 The previous workflow's `0.0.0` version may be rehearsed but cannot be
 published; the present release block applies to rehearsals as well.
