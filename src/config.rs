@@ -20,6 +20,14 @@ pub enum StageBackend {
     Gte,
 }
 
+/// Requested execution device. CUDA cannot be served until a CUDA backend is available.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Device {
+    #[default]
+    Cpu,
+    Cuda,
+}
+
 /// A verified artifact directory for a model-backed stage.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StageArtifacts {
@@ -349,6 +357,8 @@ pub struct Config {
     pub service_bearer_file: Option<PathBuf>,
     pub embedding: StageBackend,
     pub reranking: StageBackend,
+    /// Requested execution device.
+    pub device: Device,
     /// Dimension of the reference embedding backend.
     pub reference_dimensions: usize,
     /// Artifacts of a model-backed embedding stage.
@@ -373,6 +383,7 @@ impl Default for Config {
             service_bearer_file: None,
             embedding: StageBackend::Disabled,
             reranking: StageBackend::Disabled,
+            device: Device::Cpu,
             reference_dimensions: 1024,
             embedding_artifacts: None,
             reranking_artifacts: None,
@@ -641,6 +652,16 @@ impl Config {
             "milliseconds from 1 to 60000",
             1_000,
         )?;
+        let device = match get("LENS_DEVICE").as_deref() {
+            None | Some("cpu") => Device::Cpu,
+            Some("cuda") => Device::Cuda,
+            Some(_) => {
+                return Err(ConfigError {
+                    variable: "LENS_DEVICE",
+                    expected: "cpu or cuda",
+                });
+            }
+        };
         let embedding = backend(&get, "LENS_EMBEDDING_BACKEND")?;
         let reranking = backend(&get, "LENS_RERANKING_BACKEND")?;
         let embedding_bundle = bundle(
@@ -668,6 +689,7 @@ impl Config {
             listen: SocketAddr::new(host, port as u16),
             allow_unauthenticated_non_loopback: allow,
             service_bearer_file: get("LENS_SERVICE_BEARER_FILE").map(PathBuf::from),
+            device,
             embedding,
             reranking,
             embedding_artifacts: artifacts(
@@ -792,6 +814,18 @@ mod tests {
         assert_eq!(config.limits.max_items, 8);
         assert_eq!(config.limits.max_queue, 0);
         assert_eq!(config.limits.queue_timeout, Duration::from_millis(250));
+    }
+
+    #[test]
+    fn validates_device_without_echoing_bad_values() {
+        assert_eq!(lookup(&[]).unwrap().device, Device::Cpu);
+        assert_eq!(
+            lookup(&[("LENS_DEVICE", "cuda")]).unwrap().device,
+            Device::Cuda
+        );
+        let error = lookup(&[("LENS_DEVICE", "private-device")]).unwrap_err();
+        assert_eq!(error.variable, "LENS_DEVICE");
+        assert!(!error.to_string().contains("private-device"));
     }
 
     #[test]

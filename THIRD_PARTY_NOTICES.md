@@ -31,6 +31,17 @@ maintainer's acceptance of shipping before it. The operator supplies the
 weights and tokenizer; no model weights are included in the repository or
 image.
 
+The approved but not yet shipped `ort` replacement would use Microsoft
+[ONNX Runtime](https://pypi.org/project/onnxruntime/1.24.4/), licensed under
+MIT. The selected release and the complete notices from its verified native
+archive must be recorded before distribution.
+
+The proposed CUDA container would use NVIDIA's CUDA and cuDNN runtime image.
+NVIDIA distributes those components under the [NVIDIA Deep Learning Container
+License](https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license)
+and accompanying component terms; NVIDIA proprietary components are licensed
+for use on systems with NVIDIA GPUs. The CUDA image is not yet built or shipped.
+
 The optional `fetch` cargo feature, off by default, adds `ureq` and
 `ureq-proto` (MIT OR Apache-2.0), `rustls` (Apache-2.0 OR ISC OR MIT),
 `rustls-webpki` (ISC), `ring` (Apache-2.0 AND ISC; its source carries

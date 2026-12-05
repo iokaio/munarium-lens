@@ -33,8 +33,8 @@ mod service_auth;
 use admission::Admission;
 use backend::{BackendError, EmbeddingBackend, RerankHit, RerankingBackend, ServedIdentity};
 pub use config::{
-    Config, ConfigError, DEFAULT_FILE_TIMEOUT, FetchProxy, Limits, ModelCache, StageArtifacts,
-    StageBackend, StageBundle, valid_bundle_name, valid_revision,
+    Config, ConfigError, DEFAULT_FILE_TIMEOUT, Device, FetchProxy, Limits, ModelCache,
+    StageArtifacts, StageBackend, StageBundle, valid_bundle_name, valid_revision,
 };
 
 #[derive(Deserialize)]
@@ -234,6 +234,30 @@ impl AppState {
     /// the artifacts, so call this off the async runtime.
     fn from_config(config: &Config) -> Self {
         let limits = config.limits.clone();
+        eprintln!(
+            "Lens device: {}",
+            match config.device {
+                Device::Cpu => "cpu",
+                Device::Cuda => "cuda",
+            }
+        );
+        // This build has no CUDA runtime yet. Fail the configured stages
+        // rather than silently serving them on CPU.
+        if config.device == Device::Cuda {
+            return Self {
+                embedding: if config.embedding == StageBackend::Disabled {
+                    StageState::Disabled
+                } else {
+                    StageState::Failed
+                },
+                reranking: if config.reranking == StageBackend::Disabled {
+                    StageState::Disabled
+                } else {
+                    StageState::Failed
+                },
+                limits,
+            };
+        }
         let admission =
             || Admission::new(limits.max_in_flight, limits.max_queue, limits.queue_timeout);
         let embedding: Option<Arc<dyn EmbeddingBackend>> = match config.embedding {
@@ -928,6 +952,20 @@ mod tests {
                 .iter()
                 .all(|hit| hit.contains("lens-manifest.json"))
         );
+    }
+
+    #[tokio::test]
+    async fn cuda_request_fails_readiness_without_cpu_fallback() {
+        let config = Config {
+            device: Device::Cuda,
+            embedding: StageBackend::Reference,
+            ..Config::default()
+        };
+        let state = Arc::new(AppState::from_config(&config));
+        assert!(matches!(state.embedding, StageState::Failed));
+        let (status, _, body) = parts(ready(State(state)).await).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(!body.contains("cuda"));
     }
 
     #[test]

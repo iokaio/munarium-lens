@@ -16,6 +16,7 @@ use munarium_lens::{Config, FetchProxy};
 /// URL, mirror or source order setting, fails this test until reviewed.
 const READ: &[&str] = &[
     "LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK",
+    "LENS_DEVICE",
     "LENS_EMBEDDING_ARTIFACTS",
     "LENS_EMBEDDING_BACKEND",
     "LENS_EMBEDDING_BUNDLE",

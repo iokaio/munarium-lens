@@ -62,6 +62,7 @@ lists every refusal code and the order of checks.
 | `LENS_HOST`, `LENS_PORT` | `127.0.0.1`, `8787` | Listener address. A non-loopback host needs the service bearer or the development override. |
 | `LENS_SERVICE_BEARER_FILE` | unset | Path to the pool credential, 64 lowercase hexadecimal characters with an optional final newline. Protects inference, discovery and readiness. [Service authentication](../ops/serving.md#service-authentication) |
 | `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK` | `0` | `1` permits an unauthenticated non-loopback listener for an isolated container network. A configured service bearer still applies. |
+| `LENS_DEVICE` | `cpu` | `cpu` or `cuda`. CUDA is not yet available in this build; configured stages remain unready rather than falling back to CPU. |
 | `LENS_EMBEDDING_BACKEND`, `LENS_RERANKING_BACKEND` | `disabled` | `disabled`, `reference`, or `gte`. |
 | `LENS_EMBEDDING_ARTIFACTS`, `LENS_RERANKING_ARTIFACTS` | unset | Artifact directory of a `gte` stage. |
 | `LENS_EMBEDDING_MANIFEST_SHA256`, `LENS_RERANKING_MANIFEST_SHA256` | unset | Expected SHA-256 of that directory's `lens-manifest.json`. |
@@ -78,6 +79,12 @@ lists every refusal code and the order of checks.
 
 The defaults are placeholders for local checks, not measured capacity. An
 invalid value stops startup with a message naming the variable.
+
+CUDA support through ONNX Runtime is approved but not implemented. The
+candidate ONNX Runtime 1.24.x GPU distribution requires CUDA 12.8 or newer
+within the CUDA 12 family and cuDNN 9.x; final versions and native-library
+pins will be documented when the official artifacts are available. See the
+[ONNX Runtime CUDA requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html).
 
 ## gte models
 
