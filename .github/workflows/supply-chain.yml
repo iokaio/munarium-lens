@@ -15,12 +15,13 @@ on:
     # Weekly, so a new advisory against a locked crate is visible without a PR.
     - cron: "17 6 * * 1"
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   cargo-deny:
     name: cargo deny (default and qwen3 graphs)
+    permissions:
+      contents: read
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
