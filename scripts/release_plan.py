@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tomllib
+import urllib.request
 
 REQUIRED = {"signed-off", "private material, licences and notices", "lens-cpu"}
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
@@ -49,8 +50,21 @@ def main():
     tag_type = command("git", "cat-file", "-t", tag)
     tag_commit = command("git", "rev-parse", tag + "^{commit}")
     ancestor = subprocess.run(["git", "merge-base", "--is-ancestor", sha, "origin/main"], check=False).returncode == 0
-    pages = json.loads(command("gh", "api", "--paginate", "--slurp",
-                               f"repos/iokaio/munarium-lens/commits/{sha}/check-runs?per_page=100"))
+    pages = []
+    page = 1
+    while True:
+        url = (f"https://api.github.com/repos/iokaio/munarium-lens/commits/{sha}/"
+               f"check-runs?per_page=100&page={page}")
+        request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
+                                                       "User-Agent": "lens-release-plan"})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            data = json.load(response)
+        pages.append(data)
+        if len(data["check_runs"]) < 100:
+            break
+        page += 1
+        if page > 100:
+            raise ValueError("too many check runs")
     validate(version, publish, ref, sha, checked, tag_type, tag_commit, ancestor, pages)
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
         output.write(f"version={version}\nsha={sha}\n")

@@ -31,6 +31,8 @@ def image_manifest(layout, descriptor, arch):
     if descriptor.get("mediaType") != MANIFEST:
         raise ValueError("expected an OCI image manifest")
     manifest = json.loads(read_blob(layout, descriptor))
+    if manifest.get("schemaVersion") != 2:
+        raise ValueError("invalid OCI manifest")
     config = json.loads(read_blob(layout, manifest["config"]))
     if config.get("os") != "linux" or config.get("architecture") != arch:
         raise ValueError("wrong image platform")
@@ -79,9 +81,13 @@ def assemble(amd, arm, destination):
 def verify(layout, expected):
     root = json.loads((layout / "index.json").read_bytes())
     entries = root["manifests"]
-    if len(entries) != 1 or entries[0].get("digest") != expected or entries[0].get("mediaType") != INDEX:
+    if (root.get("schemaVersion") != 2 or len(entries) != 1
+            or entries[0].get("digest") != expected or entries[0].get("mediaType") != INDEX
+            or entries[0].get("annotations", {}).get("org.opencontainers.image.ref.name") != "release"):
         raise ValueError("index identity mismatch")
     index = json.loads(read_blob(layout, entries[0]))
+    if index.get("schemaVersion") != 2 or index.get("mediaType") != INDEX:
+        raise ValueError("invalid OCI index")
     manifests = index["manifests"]
     if len(manifests) != 2:
         raise ValueError("expected two platforms")
