@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1
 # SPDX-License-Identifier: Apache-2.0
 # Linux x86_64 CUDA image; model bundles remain external.
+# Rust builder: sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
+# CUDA 13.1.1 cuDNN runtime: sha256:bcc2ddb358d2a64ee3379b184ea3bc46a0926f1b1ec63df136ba61cd4d85f30d
+# Ubuntu packages: snapshot.ubuntu.com at 20261205T000000Z.
 FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS builder
 ENV RUSTUP_TOOLCHAIN=1.100.1
 RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates && rm -rf /var/lib/apt/lists/*
@@ -19,7 +22,11 @@ RUN test "$TARGETARCH" = amd64 \
  && python3 scripts/onnxruntime_package.py --kind cuda --platform linux-x64 --output /out --package /tmp/ort-package.nupkg \
  && cp target/release/munarium-lens /out/munarium-lens
 
-FROM nvidia/cuda:13.0.2-cudnn-runtime-ubuntu24.04@sha256:14d94b039cb94bbd5da559f303b46bc4b0d5d6c24ab1a9d7b186e566ed3400dc
+FROM nvidia/cuda:13.1.1-cudnn-runtime-ubuntu24.04@sha256:bcc2ddb358d2a64ee3379b184ea3bc46a0926f1b1ec63df136ba61cd4d85f30d
+RUN rm -f /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources \
+ && printf '%s\n' 'deb [check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/20261205T000000Z noble main restricted universe multiverse' 'deb [check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/20261205T000000Z noble-updates main restricted universe multiverse' 'deb [check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/20261205T000000Z noble-security main restricted universe multiverse' > /etc/apt/sources.list \
+ && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/*
 ARG SOURCE_REVISION="unknown"
 LABEL org.opencontainers.image.source="https://github.com/iokaio/munarium-lens" \
       org.opencontainers.image.revision=$SOURCE_REVISION \
