@@ -38,6 +38,25 @@ class OciTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify_cuda(root)
 
+    def test_cuda_rejects_wrong_architecture_and_modified_layer(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name) / 'cuda'
+            platform(root, 'arm64')
+            index = json.loads((root / 'index.json').read_text())
+            index['manifests'][0]['annotations'] = {'org.opencontainers.image.ref.name': 'release'}
+            (root / 'index.json').write_text(json.dumps(index))
+            with self.assertRaises(ValueError):
+                verify_cuda(root)
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name) / 'cuda'
+            platform(root, 'amd64')
+            index = json.loads((root / 'index.json').read_text())
+            index['manifests'][0]['annotations'] = {'org.opencontainers.image.ref.name': 'release'}
+            (root / 'index.json').write_text(json.dumps(index))
+            (root / 'blobs' / 'sha256' / hashlib.sha256(b'synthetic layer').hexdigest()).write_bytes(b'changed')
+            with self.assertRaises(ValueError):
+                verify_cuda(root)
+
     def test_assembly_and_tampering(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
