@@ -4,7 +4,7 @@
 maintainer accepted pair **A**, Qwen3-Embedding-0.6B with Qwen3-Reranker-0.6B,
 at 1,024 dimensions, and assigned instruction prefixes to Server
 ([Server record](https://github.com/iokaio/munarium/blob/89e1bc2019c80d697d2d8adc9237a9ce577cf3d7/server/docs/design/implementation-ledger.md#maintainer-decisions-20-november-2026)).
-The same day the maintainer confirmed Candle as the runtime, noting "we can
+On 5 December the maintainer replaced the reranker with gte ModernBERT; the embedding decision remains. The same day as the original decision the maintainer confirmed Candle as the runtime, noting "we can
 alter that later if needed". The [decision register](decisions.md) tracks
 each item. Precision, supported hardware, serving limits and quality
 thresholds stay open until LENS-2 measures them, as listed under
@@ -14,16 +14,15 @@ thresholds stay open until LENS-2 measures them, as listed under
 
 | Item | Decision | Consequence in Lens |
 |---|---|---|
-| Model pair | **Accepted:** Qwen3-Embedding-0.6B and Qwen3-Reranker-0.6B at the revisions pinned below | Pairs B, C and D remain in the comparison below as a record. D can still serve as a CPU smoke test; it is not a release candidate. |
+| Model pair | **Accepted:** Qwen3-Embedding-0.6B and Qwen3-Reranker-0.6B at the revisions pinned below | The reranker half was superseded on 5 December; see the decision register. |
 | Dimension | **Accepted:** 1,024, the embedder's native output | No truncation. Matches Server's proposed storage trial. |
 | Instruction prefixes | **Accepted:** Server owns them; Lens applies none | Consistent with the [endpoint profile](endpoint-profile.md#lens-1-implemented-profile-clarifications-proposed). Each embedding input and rerank query arrives as the effective text. Lens owns only the model's fixed template, such as the reranker's chat frame. The identity still records both. |
-| Runtime | **Accepted:** Candle (`candle-core`, `candle-nn` and `candle-transformers` 0.11.1), first on CPU behind an opt-in `qwen3` cargo feature. The maintainer noted the choice can be altered later if needed. | The default build stays the reference-only build without ML dependencies. Candle loads publisher safetensors directly and builds statically. If Candle misses the LENS-2 latency gate, a GPU build, ONNX Runtime or a sidecar can be proposed as a change to this decision. |
+| Runtime | **Accepted:** Candle (`candle-core`, `candle-nn` and `candle-transformers` 0.11.1), first on CPU behind an opt-in `qwen3` cargo feature. The maintainer noted the choice can be altered later if needed. | The default build includes the cross-encoder runtime for the accepted ModernBERT reranker. Candle loads publisher safetensors directly and builds statically. If Candle misses the LENS-2 latency gate, a GPU build, ONNX Runtime or a sidecar can be proposed as a change to this decision. |
 
 The [Qwen3 backend page](qwen3-backend.md) describes the implementation
 behind the `qwen3` feature, its manifest verification and indicative
 measurements. Until a model-backed profile is qualified,
-the release image serves only the deterministic reference backend, which is
-not a retrieval model. Every backend plugs into the per-stage interfaces in
+the default image includes the ModernBERT cross-encoder backend. Every backend plugs into the per-stage interfaces in
 `src/backend.rs` without a wire change: the backend reports its served
 identity, counts tokens with its pinned tokenizer and template, and returns
 vectors or scores that the server validates before replying.
@@ -91,7 +90,6 @@ not a rights review. Sizes are the publisher's single safetensors file.
 | **A. Qwen3-Embedding-0.6B + Qwen3-Reranker-0.6B** (accepted 20 November 2026) | Apache-2.0 · [embedding @97b0c61](https://huggingface.co/Qwen/Qwen3-Embedding-0.6B/tree/97b0c614be4d77ee51c0cef4e5f07c00f9eb65b3) · [reranker @e61197e](https://huggingface.co/Qwen/Qwen3-Reranker-0.6B/tree/e61197ed45024b0ed8a2d74b80b4d909f1255473) | 596M each, decoder-only `qwen3`; 1,024 native, publisher-documented smaller output dimensions; 32,768 | 1.19 GB each, BF16 | No publisher ONNX export. vLLM and llama.cpp list support for both (verify on the pinned build); Candle has a Qwen3 model (verify embedding pooling). ONNX needs a Lens-owned, reviewed export. | Matches the 1,024 trial. Server applies the query instruction; the reranker's yes/no chat template is part of the Lens identity. The reranker reads two logits per pair, so each candidate is a full forward pass. AIRK's code-search AUROC with the default web-search instruction was near chance, which LENS-3 must address. |
 | **B. bge-m3 + bge-reranker-v2-m3** | MIT · [bge-m3 @5617a9f](https://huggingface.co/BAAI/bge-m3/tree/5617a9f61b028005a4858fdac845db406aefb181); Apache-2.0 · [reranker @953dc6f](https://huggingface.co/BAAI/bge-reranker-v2-m3/tree/953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e) | about 568M each, encoder `xlm-roberta`; 1,024; 8,194 | 2.27 GB each, FP32 (bge-m3 ships `pytorch_model.bin` plus a publisher ONNX export) | Publisher ONNX for the embedder (external-data file); reranker needs an export. ORT, Candle (XLM-R) and TEI are plausible. | Mixed licenses within the pair. Encoder-only, no instruction prefix by default. Proposed: exclude pickle-based PyTorch files as a permitted load format, so the embedder would use its ONNX export or a reviewed conversion. |
 | **C. gte-modernbert-base + gte-reranker-modernbert-base** | Apache-2.0 · [embedding @e7f32e3](https://huggingface.co/Alibaba-NLP/gte-modernbert-base/tree/e7f32e3c00f91d699e8c43b53106206bcc72bb22) · [reranker @f7481e6](https://huggingface.co/Alibaba-NLP/gte-reranker-modernbert-base/tree/f7481e6055501a30fb19d090657df9ec1f79ab2c) | 149M each, encoder `modernbert`; 768; 8,192 | 0.30 GB FP16 and 0.60 GB FP32 | Publisher ONNX exports in FP32, FP16, INT8 and 4-bit. ORT is direct; tract and Candle support for ModernBERT needs checking. | Smallest pair with long context and a single license. A CPU-capable reranker at 50 candidates is plausible but unmeasured. 768 dimensions need Server storage beyond the proposed 1,024 trial. |
-| **D. all-MiniLM-L6-v2 + ms-marco-MiniLM-L6-v2** (CPU floor) | Apache-2.0 card tags · [embedding @1110a24](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/1110a243fdf4706b3f48f1d95db1a4f5529b4d41) · [reranker @233902d](https://huggingface.co/cross-encoder/ms-marco-MiniLM-L6-v2/tree/233902d25c440f23af6f7d6e94d2946bac0bee0a) | 23M each, `bert`; 384; 512 | 0.09 GB each, FP32 | Publisher ONNX, including optimized and INT8 variants. Every listed runtime, including pure-Rust tract and rten. | Useful as a cheap CPU baseline and runtime smoke test, not as the release profile. Both were trained with MS MARCO data, whose terms need a separate rights review before redistribution or commercial use. 512 positions and 384 dimensions are below the Server trial. |
 
 Excluded at screening: Snowflake arctic-embed-m-v2.0 (Apache-2.0) is tagged as
 requiring custom model code, and models with non-commercial licenses are not
@@ -118,20 +116,15 @@ mounted. All figures marked *estimate* need measurement in LENS-2.
 Each item follows the accepted decisions.
 
 1. Keep Lens in Rust and keep the reference backend for contract tests.
-2. Run LENS-2 on pair **A** against the hash baseline. Pair C or D may serve
-   as a comparison, but the release profile is pair A unless the maintainer
-   revisits the decision on measured quality.
-3. Implement pair A first on Candle, CPU only, in FP32 behind the `qwen3`
-   feature. Record parity with the publisher's reference values and the
-   measured latency. If Candle on the approved hardware misses the latency
-   gate, compare an ONNX Runtime or GPU build, or a sidecar, and ask the
-   maintainer to revisit the runtime decision.
+2. Run LENS-2 on the accepted Qwen3 embedding and ModernBERT reranker
+   against the hash baseline and alternatives.
+3. Record parity and latency on approved hardware. If Candle misses the
+   latency gate, compare an ONNX Runtime or GPU build, or a sidecar, and ask
+   the maintainer to revisit the runtime decision.
 4. Serve 1,024 dimensions with no truncation, matching Server's proposed
    storage, and record precision per stage (FP32 reference first, then FP16
    or BF16 on GPU and reduced precision on CPU only after drift and quality pass).
-5. An experimental `cross-encoder` feature (not accepted, not part of this
-   path) serves three compact cross-encoder rerankers on Candle CPU FP32 for
-   comparison with pair A's reranker; see the [evaluation](reranker-eval.md).
+5. The default `cross-encoder` feature serves the accepted ModernBERT reranker; DeBERTa-v2 remains experimental. See the [evaluation](reranker-eval.md) and [decision](decisions.md).
 
 ## What LENS-2 and LENS-3 measure
 

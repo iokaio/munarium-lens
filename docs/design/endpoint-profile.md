@@ -89,7 +89,7 @@ strings; a bare string, `encoding_format`, `dimensions` and `user` are
 refused. Rerank takes `model`, a non-empty `query` and a non-empty `documents`
 array of strings; `top_n` and `return_documents` are refused because the
 whole candidate set is always scored. Empty strings are allowed as items.
-Lens applies no instruction prefix or truncation: each string is the
+Lens applies no instruction prefix: each string is the
 effective input. Server owns query, passage and rerank instructions and
 applies them as text before sending (maintainer decision of 20 November 2026,
 recorded in the [decision register](decisions.md)). A backend may still wrap
@@ -117,7 +117,7 @@ failure wins:
 | 5 | 503 `inference_unavailable` | Stage disabled, failed its startup probe, or the backend reported unavailability during work. |
 | 6 | 404 `model_not_found` | `model` is not the stage's exact served name. |
 | 7 | 413 `too_many_items` | More items than `max_items`. Checked before tokenization. |
-| 8 | 413 `input_too_long` | One input, or one query and document pair, above `max_input_tokens`. The whole request is refused; nothing is truncated. |
+| 8 | 413 `input_too_long` | One input, or one query and document pair, above `max_input_tokens`. The whole request is refused when the backend count exceeds the limit. The cross-encoder truncates pairs to that limit before counting. |
 | 9 | 413 `batch_too_large` | Total tokens above `max_batch_tokens`. |
 | 10 | 503 `overloaded` with `Retry-After: 1` | No execution slot and the bounded queue is full, or the queue wait exceeded its timeout. Refused before dispatch. |
 | 11 | 500 `inference_failed` | The backend panicked or returned a wrong count, wrong dimension or a non-finite value. No partial result is sent. |
@@ -139,3 +139,5 @@ algorithm (see `src/reference.rs`) so an independent implementation can
 reproduce exact vectors and scores for golden fixtures. It is not a retrieval
 model. Its served names include the dimension, for example
 `lens-reference/embedding-v1-1024d` (`LENS_REFERENCE_DIMENSIONS`).
+
+The default cross-encoder truncates ModernBERT pairs to `LENS_MAX_INPUT_TOKENS` (512 by default), dropping the right tail of the longer side first. The model config permits up to 8,192 positions. Server sends a plain query with no rerank instruction.

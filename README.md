@@ -7,13 +7,12 @@ place retrieval inference on their own hardware and size it independently of Ser
 **Status — LENS-0 scaffold verified. LENS-1 model serving is available for
 qualification.** The Rust service serves readiness, model discovery,
 embeddings and reranking with request limits and typed refusals. The default
-build includes the deterministic reference backend for tests and protocol
-checks. The opt-in `qwen3` build serves Qwen3-Embedding-0.6B at 1,024 dimensions
-and Qwen3-Reranker-0.6B on [Candle CPU](docs/design/model-runtime.md), with
-instruction prefixes owned by Server. The experimental, off-by-default `cross-encoder`
-feature adds three compact rerankers for [evaluation](docs/design/reranker-eval.md);
-it is unpublished and not a supported profile. The [pool bearer profile](docs/ops/serving.md#service-authentication)
-is available for review. Both stages are disabled and the listener is
+build includes the deterministic reference backend and the Candle CPU
+`cross-encoder` reranker for `Alibaba-NLP/gte-reranker-modernbert-base`.
+The opt-in `qwen3` feature serves Qwen3-Embedding-0.6B at 1,024 dimensions
+and the alternative Qwen3 reranker. Server must omit its rerank instruction
+for ModernBERT; it takes a plain query. See the [evaluation](docs/design/reranker-eval.md).
+The [pool bearer profile](docs/ops/serving.md#service-authentication) is available for review. Both stages are disabled and the listener is
 loopback-only by default.
 The tests need no model weights, GPU, credentials or Server.
 
@@ -41,6 +40,14 @@ bundle settings, downloads nothing: the operator fetches a bundle by hand (see
 The published bundles, with the Hugging Face commit and manifest digest to
 pin, are listed in the
 [model runtime decision](docs/design/model-runtime.md#published-bundles).
+
+The gte reranker is not published as a Munarium bundle. With `fetch`, its
+exact upstream revision `f7481e6055501a30fb19d090657df9ec1f79ab2c` is
+fetched from `Alibaba-NLP/gte-reranker-modernbert-base`; the binary embeds
+the pinned Lens manifest and verifies each downloaded file. Use the digest
+of the [manifest](docs/design/reranker-eval-manifests/gte-reranker-modernbert-base-f32.lens-manifest.json)
+as `--manifest-sha256` and `gte-reranker-modernbert-base-f32` as the bundle.
+No bundle publication is implied.
 
 ### What is published
 
@@ -117,7 +124,7 @@ stack at all.
 - **Off by default.** With no bundle settings, Lens behaves exactly as before:
   it loads only from the operator-supplied artifact directory and makes no
   outbound connection.
-- **Two fixed locations, in a fixed order.** Lens downloads only from
+- **Fixed sources.** For Munarium bundles Lens downloads from
   `https://huggingface.co/iokaio/munarium-lens-models` and, if that fails, from
   `https://github.com/iokaio/munarium-lens/releases/download/`. Both are
   compile-time constants. There is no setting or option for another base URL,
@@ -129,8 +136,8 @@ stack at all.
   GitHub: `https://github.com/iokaio/munarium-lens/releases/download/models/<bundle>/<file>`.
   The tag `models/<bundle>` keeps its `/` unencoded, as GitHub's own
   `browser_download_url` does for such tags. Release assets are flat, so a
-  bundle file in a subdirectory can come only from Hugging Face.
-- **Manifest first.** Lens downloads `lens-manifest.json` (at most 64 KiB),
+  bundle file in a subdirectory can come only from Hugging Face. The pinned gte revision additionally uses its upstream Hugging Face repository as described above.
+- **Manifest first.** Lens downloads `lens-manifest.json` (at most 64 KiB), or uses its embedded manifest for the pinned gte revision,
   requires the pinned SHA-256, checks it with the same code that loads a stage
   (schema, safe relative paths, digests) and requires its `served_model` to
   equal the bundle name. Only then does it download the files the manifest
@@ -202,7 +209,7 @@ Munarium Lens source checkout.
 
 | Variable | Meaning |
 |---|---|
-| `LENS_EMBEDDING_BUNDLE`, `LENS_RERANKING_BUNDLE` | Bundle name (the manifest's `served_model`). Only for a `qwen3` stage, and only in a build with `fetch`; other builds refuse the setting. |
+| `LENS_EMBEDDING_BUNDLE`, `LENS_RERANKING_BUNDLE` | Bundle name (the manifest's `served_model`). For a model-backed stage in a build with `fetch`; other builds refuse the setting. |
 | `LENS_EMBEDDING_BUNDLE_REVISION`, `LENS_RERANKING_BUNDLE_REVISION` | Pinned Hugging Face commit, 40 lowercase hex characters. Required with the bundle. |
 | `LENS_EMBEDDING_MANIFEST_SHA256`, `LENS_RERANKING_MANIFEST_SHA256` | The existing manifest digest pin. Required. |
 | `LENS_MODEL_CACHE_DIR` | Writable directory for all bundles; each goes to `<dir>/<bundle>`. Required with a bundle and refused without one. Must not be inside a Munarium Lens source checkout. |

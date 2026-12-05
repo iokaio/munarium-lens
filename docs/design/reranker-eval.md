@@ -1,12 +1,12 @@
 # Compact cross-encoder rerankers: evaluation (experimental)
 
-Status: experimental branch `exp/reranker-eval`. Every number below is a
+Historical pilot on branch `exp/reranker-eval`; see the [decision](decisions.md) for the accepted model and current support. Every number below is a
 **CPU-indicative pilot** on authored, non-held-out queries. None of it is
 qualification evidence (LENS-2, LENS-3 and I3 remain the qualification path).
 
 ## Backends
 
-Opt-in cargo feature `cross-encoder` (off by default). Set
+At evaluation time, the cargo feature `cross-encoder` was opt-in. Set
 `LENS_RERANKING_BACKEND=cross-encoder`. Reranking only; embedding is refused.
 Weights load only from an operator directory verified against a SHA-256
 manifest (`LENS_RERANKING_MANIFEST_SHA256`). The wire contract is unchanged
@@ -22,16 +22,16 @@ comparable within one response. The Server rerank instruction must be empty.
 | ms-marco-MiniLM-L6-v2 | `ms-marco-minilm-l6-v2-f32` | Bert (pooler + linear head added in Lens) | 512 | logit | `233902d25c440f23af6f7d6e94d2946bac0bee0a` |
 
 Manifest SHA-256 values: mxbai `db8b8975…15dbe`, gte `982524e3…c3072`,
-MiniLM `5bcf6b13…67eb`; full files are in
+MiniLM `5bcf6b13…67eb`; the gte and mxbai manifests are in
 `docs/design/reranker-eval-manifests/`.
 
-Truncation: pairs are truncated to the model's `max_position_embeddings`
-(`LongestFirst`); the tail is dropped silently. `LENS_MAX_INPUT_TOKENS`
+At evaluation time, pairs were truncated to the model's `max_position_embeddings`
+(`LongestFirst`), dropping the tail silently. `LENS_MAX_INPUT_TOKENS`
 defaults to 512 and is refused at load if above the model's positions.
 
 **Licence:** MiniLM was trained on MS MARCO, whose terms are non-commercial
 research. It is an evaluation baseline only; a licence review is required
-before it could ship. Review the other two models' licences before shipping.
+before it could ship. The later maintainer decision records the gte licence and pending provenance review.
 
 Candle 0.11.1 gaps worked around: `ModernBertForSequenceClassification`
 applies softmax and keeps its head private (Lens builds its own head); Candle's

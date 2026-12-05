@@ -26,17 +26,15 @@ loads Qwen3-Embedding-0.6B and Qwen3-Reranker-0.6B weights and tokenizers
 (Apache-2.0 per their model cards) from an operator-supplied directory; the
 repository and images contain none of them.
 
-The experimental `cross-encoder` cargo feature, off by default, adds no crate
-beyond the `qwen3` graph (the same Candle crates, `tokenizers`, `sha2` and
-`serde_json`), so the notices above cover it. It loads, from an
-operator-supplied directory, the weights and tokenizers of
-mxbai-rerank-xsmall-v1 (Apache-2.0 per its model card) and
-gte-reranker-modernbert-base (Apache-2.0 per its model card). A third
-evaluation baseline, cross-encoder/ms-marco-MiniLM-L6-v2, is declared
-Apache-2.0 on its card but was trained on MS MARCO, whose dataset terms are
-non-commercial research: a licence review is required before it could ship.
-The repository and images contain none of these weights; see the
-[reranker evaluation](docs/design/reranker-eval.md).
+The default `cross-encoder` feature uses the Candle, tokenizers, sha2 and
+serde_json dependencies listed above. The operator supplies the model assets.
+[Alibaba-NLP/gte-reranker-modernbert-base](https://huggingface.co/Alibaba-NLP/gte-reranker-modernbert-base/tree/f7481e6055501a30fb19d090657df9ec1f79ab2c)
+is attributed to Alibaba-NLP; its model card declares Apache-2.0. Its upstream
+repository contains no LICENSE file. The [Apache-2.0 license](LICENSE) is
+included in this repository. Training-data provenance review remains pending;
+the maintainer accepted shipping before that review. The experimental
+mixedbread-ai/mxbai-rerank-xsmall-v1 model card also declares Apache-2.0.
+No model weights are included in this repository or image.
 
 The optional `fetch` cargo feature, off by default, adds `ureq` and
 `ureq-proto` (MIT OR Apache-2.0), `rustls` (Apache-2.0 OR ISC OR MIT),
@@ -55,8 +53,7 @@ image.
 The [Dockerfile](Dockerfile) builds on the digest-pinned `rust:1.100.1-alpine`
 image and copies the static binary into the digest-pinned
 `gcr.io/distroless/static-debian12:nonroot` image. That runtime base carries
-its own Debian package notices. The default reference image adds no model
-runtime or HTTP client; `--build-arg LENS_FEATURES=qwen3,fetch`, the only
+its own Debian package notices. The default image includes the model runtime but no HTTP client; `--build-arg LENS_FEATURES=qwen3,fetch`, the only
 other image, adds the Candle and fetcher graphs above.
 
 Before distributing a binary or image, generate and review notices from its

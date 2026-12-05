@@ -4,8 +4,8 @@ name: supply chain
 # a required status check: a finding here, such as a new RustSec advisory,
 # does not block merging until a maintainer makes the check required.
 # It audits licenses, advisories, bans and sources for the default
-# reference-only graph and for the all-features graph, which adds the
-# optional `qwen3` and `cross-encoder` backends and `fetch`. The policy is in deny.toml.
+# cross-encoder graph and for the all-features graph, which adds
+# the optional `qwen3` backend and `fetch`. The policy is in deny.toml.
 
 on:
   push:

@@ -63,7 +63,7 @@ lists every refusal code and the order of checks.
 | `LENS_HOST`, `LENS_PORT` | `127.0.0.1`, `8787` | Listener address. A non-loopback host needs the service bearer or the development override. |
 | `LENS_SERVICE_BEARER_FILE` | unset | Path to the pool credential, 64 lowercase hexadecimal characters with an optional final newline. Protects inference, discovery and readiness. [Service authentication](../ops/serving.md#service-authentication) |
 | `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK` | `0` | `1` permits an unauthenticated non-loopback listener for an isolated container network. A configured service bearer still applies. |
-| `LENS_EMBEDDING_BACKEND`, `LENS_RERANKING_BACKEND` | `disabled` | `disabled` or `reference`, and `qwen3` in a build with that feature. |
+| `LENS_EMBEDDING_BACKEND`, `LENS_RERANKING_BACKEND` | `disabled` | `disabled` or `reference`; reranking also accepts `cross-encoder`, and `qwen3` is available with that feature. |
 | `LENS_EMBEDDING_ARTIFACTS`, `LENS_RERANKING_ARTIFACTS` | unset | Artifact directory of a `qwen3` stage. |
 | `LENS_EMBEDDING_MANIFEST_SHA256`, `LENS_RERANKING_MANIFEST_SHA256` | unset | Expected SHA-256 of that directory's `lens-manifest.json`. |
 | `LENS_EMBEDDING_BUNDLE`, `LENS_RERANKING_BUNDLE` | unset | `fetch` builds: bundle fetched for a `qwen3` stage at startup. Replaces `LENS_*_ARTIFACTS`. |
@@ -119,46 +119,27 @@ The opt-in test compares both models with their model cards:
 LENS_QWEN3_TEST_DIR=models cargo test --release --features qwen3 -- --ignored --nocapture
 ```
 
-## Compact cross-encoder rerankers (experimental feature)
+## ModernBERT reranker
 
-The `cross-encoder` feature adds one reranking backend for small sequence
-classifiers on Candle, CPU, FP32: `mixedbread-ai/mxbai-rerank-xsmall-v1`
-(DeBERTa-v2), `Alibaba-NLP/gte-reranker-modernbert-base` (ModernBERT) and
-`cross-encoder/ms-marco-MiniLM-L6-v2` (BERT). It is off by default, reranking
-only (an embedding stage set to `cross-encoder` is refused), unpublished and
-unqualified. The results and limits are in the
-[evaluation report](../design/reranker-eval.md). Fetch the public files at
-the pinned revisions into a directory outside the repository, then write the
-manifest with `--backend cross-encoder`; the recorded manifests and revisions
-are under [`docs/design/reranker-eval-manifests`](../design/reranker-eval-manifests):
+The default build includes `cross-encoder`, a CPU FP32 reranking backend.
+Set `LENS_RERANKING_BACKEND=cross-encoder` and point
+`LENS_RERANKING_ARTIFACTS` and `LENS_RERANKING_MANIFEST_SHA256` at a verified
+operator bundle. The pinned [manifest](../design/reranker-eval-manifests/gte-reranker-modernbert-base-f32.lens-manifest.json)
+names `gte-reranker-modernbert-base-f32` and upstream revision
+`f7481e6055501a30fb19d090657df9ec1f79ab2c`. The opt-in `fetch` feature can
+fetch that exact pin using the manifest digest. Server must omit the rerank
+instruction and send a plain query.
 
-```sh
-python scripts/lens_manifest.py --backend cross-encoder --stage reranking --served-model mxbai-rerank-xsmall-v1-f32 --repository mixedbread-ai/mxbai-rerank-xsmall-v1 --revision b5c6e9da73abc3711f593f705371cdbe9e0fe422 models/mxbai-rerank-xsmall-v1
-cargo build --locked --release --features cross-encoder
-LENS_RERANKING_BACKEND=cross-encoder LENS_RERANKING_ARTIFACTS=models/mxbai-rerank-xsmall-v1 LENS_RERANKING_MANIFEST_SHA256=<digest> \
-  target/release/munarium-lens
-```
+The model config specifies 8,192 positions. The default
+`LENS_MAX_INPUT_TOKENS` is 512, including pair special tokens; select a
+value no greater than the model limit. Pairs exceeding the configured limit
+are truncated from the right of the longer side first, before admission and
+usage accounting. The score is the raw single-label logit, monotone with
+relevance, not a probability. DeBERTa-v2 remains experimental. The Qwen3
+reranker remains available through `qwen3`.
 
-The backend reads `architectures[0]` from `config.json` and refuses anything
-but the three architectures above. A score is the model's raw single-label
-logit; higher is more relevant and the scale differs per model. Send the plain
-query: these models have no instruction, so the Server's rerank instruction
-must be empty. Each pair is truncated to the model's
-`max_position_embeddings` (512 for mxbai and MiniLM, 8,192 for gte), the
-document first, so a long document loses its tail without an error. Raise
-`LENS_MAX_INPUT_TOKENS` (default 512) to let gte see more; Lens refuses a
-value above the model's positions at load. The MiniLM model was trained on
-MS MARCO, whose terms are non-commercial research; it is an evaluation
-baseline and needs a licence review before it could ship. The opt-in test
-checks all three against reference outputs from the models' documented
-examples:
-
-```sh
-LENS_CROSS_ENCODER_TEST_DIR=models cargo test --release --features cross-encoder -- --ignored --nocapture
-```
-
-`scripts/rerank_eval.py` runs the CPU-indicative comparison against the
-Qwen3 reranker.
+The ignored real-weight test uses the publisher files under
+`LENS_CROSS_ENCODER_TEST_DIR/gte-reranker-modernbert-base`.
 
 ## Fetching a published bundle
 
@@ -193,7 +174,7 @@ time limits and failure categories.
 ## Reference container
 
 The [Dockerfile](../../Dockerfile) builds a static binary on a distroless base
-with the reference backend only. Publish the port on the host loopback
+with the reference and cross-encoder backends. This example selects the reference backend. Publish the port on the host loopback
 interface and enable the container listener explicitly:
 
 ```sh

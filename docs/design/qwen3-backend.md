@@ -1,10 +1,10 @@
 # Qwen3 backend on Candle
 
 **Status: implemented behind the opt-in `qwen3` cargo feature; not
-qualified.** This page describes how Lens serves the accepted pair,
+qualified.** This page describes how Lens serves the embedding and opt-in reranking models,
 Qwen3-Embedding-0.6B and Qwen3-Reranker-0.6B, on the accepted Candle runtime.
 See the [model runtime page](model-runtime.md) and the [decision register](decisions.md).
-The default build and the released image remain reference-only. LENS-2
+The default build includes the ModernBERT cross-encoder runtime. LENS-2
 qualification is pending. The
 [offline importer](../../README.md#importing-a-downloaded-bundle-offline)
 and [service bearer](../ops/serving.md#service-authentication) are available for review.
@@ -203,7 +203,7 @@ LENS_QWEN3_TEST_DIR=models cargo test --release --features qwen3 -- --ignored --
 ## Container image
 
 The [Dockerfile](../../Dockerfile) builds exactly two images: the default
-(empty build argument) reference image and the model image,
+(empty build argument) image with the cross-encoder runtime and the model image,
 `--build-arg LENS_FEATURES=qwen3,fetch`. Both use the same static musl
 builder and distroless runtime, and neither contains weights. Any other
 `LENS_FEATURES` value, including `qwen3` alone, is refused by the build; the
