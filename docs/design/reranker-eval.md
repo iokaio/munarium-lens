@@ -220,3 +220,39 @@ The 70-request run measured 58.83 / 74.43 s p50 / p95 per request, 2,942 /
 request timings include four-way concurrency and overlapping builds, and are
 not directly comparable to the earlier serial run. Inputs are authored,
 non-held-out pilot data; this is not production qualification.
+
+## INT8 ONNX CPU-indicative pilot, 5 December 2026
+
+On the same Windows CPU, the publisher's INT8 exports for both stages ran
+with the existing exploratory Python ONNX Runtime 1.32.0 CPU library. This
+does not establish operator coverage in the still-unselected release library.
+Five fixed synthetic inputs were used, with one warm-up and three timed runs
+per input; p95 is the 95th percentile of the 15 timings. Loads are single
+session loads and may be affected by OS file caching.
+
+| Stage | Export | Load | p50 / p95 inference |
+|---|---|---:|---:|
+| Embedding | INT8 | 0.472 s | 11.03 / 13.38 ms |
+| Embedding | FP32 | 2.241 s | 19.73 / 23.59 ms |
+| Reranking | INT8 | 0.466 s | 14.12 / 15.39 ms |
+| Reranking | FP32 | 2.152 s | 24.89 / 29.57 ms |
+
+After CLS pooling and normalization, INT8 versus FP32 cosine agreement on the
+five inputs was 0.95949, 0.95860, 0.97024, 0.96721 and 0.98377. The inputs,
+in order, were “A synthetic public search query.”, “How do I sort a list of
+integers?”, “A short document about scientific measurements.”, “Configure an
+offline inference endpoint.” and “A different sentence for similarity
+testing.” The minimum
+is a loss of 0.04140 from perfect agreement, exceeding the maintainer's 0.01
+reporting threshold. These inputs are synthetic and are not a retrieval
+quality qualification. The maintainer's decision retains INT8 as the CPU
+default. Device-specific serving is not implemented yet.
+
+The reranker comparison used the same 70-query `chunk` fixture and BM25
+candidates as the FP16 pilot, with the two exports run through the exploratory
+Python ONNX Runtime CPU library. INT8 achieved nDCG@10 **0.92269 docs /
+0.96959 code**, compared with FP32 **0.91945 docs / 0.97521 code**. The
+documentation score increased by 0.00324, so the specified 0.02 documentation
+drop threshold was not crossed. INT8 MRR@10 was 0.93056 / 0.98529 and
+recall@10 was 0.98611 / 1.0. This is an authored, non-held-out CPU pilot, not
+production qualification.
