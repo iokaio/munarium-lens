@@ -898,7 +898,7 @@ dependencies = [
 
 [[package]]
 name = "munarium-lens"
-version = "0.0.0"
+version = "1.5.1"
 dependencies = [
  "axum",
  "serde",

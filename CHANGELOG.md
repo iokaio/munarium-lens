@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Prepare the Lens 1.5.1 release.
+
 - Pin Rust 1.100.1 for local builds and the Docker builder, including the
   builder image digest sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915.
 - Update transitive pin-project-lite from 0.2.17 to 0.2.19 because 0.2.17
