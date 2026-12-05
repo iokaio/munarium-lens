@@ -7,7 +7,7 @@ use crate::manifest::{self, ArtifactError, Expected};
 use ort::{environment::Environment, session::Session, value::Tensor};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use tokenizers::{Tokenizer, TruncationDirection, TruncationParams, TruncationStrategy};
+use tokenizers::Tokenizer;
 
 const INT8: &str = "onnx/model_int8.onnx";
 const FP16: &str = "onnx/model_fp16.onnx";
@@ -105,7 +105,7 @@ fn validate_config(config: &[u8], max_tokens: usize) -> Result<(), ArtifactError
         .and_then(|n| usize::try_from(n).ok())
         .filter(|n| *n > 0)
         .ok_or(ArtifactError::LoadFailed)?;
-    if max_tokens > positions {
+    if max_tokens < 3 || max_tokens > positions {
         return Err(ArtifactError::ManifestProfileMismatch);
     }
     Ok(())
@@ -145,24 +145,11 @@ fn validate_pooling(modules: &[u8], pooling: &[u8]) -> Result<(), ArtifactError>
         Err(ArtifactError::ManifestProfileMismatch)
     }
 }
-fn parse_tokenizer(
-    bytes: &[u8],
-    max_tokens: usize,
-    embedding: bool,
-) -> Result<Tokenizer, ArtifactError> {
+fn parse_tokenizer(bytes: &[u8]) -> Result<Tokenizer, ArtifactError> {
     let mut tokenizer = Tokenizer::from_bytes(bytes).map_err(|_| ArtifactError::LoadFailed)?;
     tokenizer.with_padding(None);
     tokenizer
-        .with_truncation(if embedding {
-            None
-        } else {
-            Some(TruncationParams {
-                max_length: max_tokens,
-                strategy: TruncationStrategy::LongestFirst,
-                stride: 0,
-                direction: TruncationDirection::Right,
-            })
-        })
+        .with_truncation(None)
         .map_err(|_| ArtifactError::LoadFailed)?;
     Ok(tokenizer)
 }
@@ -214,7 +201,7 @@ impl Gte {
                 &verified.take("1_Pooling/config.json")?,
             )?;
         }
-        let tokenizer = parse_tokenizer(&verified.take("tokenizer.json")?, max_tokens, embedding)?;
+        let tokenizer = parse_tokenizer(&verified.take("tokenizer.json")?)?;
         let data = verified.take(onnx)?;
         let builder = Session::builder(environment()?).map_err(|_| ArtifactError::LoadFailed)?;
         #[cfg(feature = "cuda")]
@@ -340,16 +327,29 @@ mod tests {
     }
 
     #[test]
-    fn pair_tokenization_truncates_and_strips_padding() {
-        let tokenizer = parse_tokenizer(toy_tokenizer_json("null").as_bytes(), 8, false).unwrap();
+    fn pair_tokenization_preserves_all_tokens_and_strips_padding() {
+        let tokenizer = parse_tokenizer(toy_tokenizer_json("null").as_bytes()).unwrap();
         let doc = WORDS.join(" ");
         let encoding = tokenizer.encode(("a b", doc.as_str()), true).unwrap();
-        assert_eq!(encoding.get_ids(), [1, 3, 4, 2, 3, 4, 5, 2]);
+        assert_eq!(encoding.get_ids().len(), 17);
+        let limits = crate::config::Limits {
+            max_input_tokens: 8,
+            ..Default::default()
+        };
+        assert_eq!(
+            crate::check_tokens(&[encoding.get_ids().len()], &limits),
+            Err((axum::http::StatusCode::PAYLOAD_TOO_LARGE, "input_too_long"))
+        );
+        let single = tokenizer.encode(doc.as_str(), true).unwrap();
+        assert_eq!(
+            crate::check_tokens(&[single.get_ids().len()], &limits),
+            Err((axum::http::StatusCode::PAYLOAD_TOO_LARGE, "input_too_long"))
+        );
         assert_eq!(
             tokenizer.encode(("a", "b"), true).unwrap().get_ids().len(),
             5
         );
-        assert!(parse_tokenizer(b"invalid", 8, false).is_err());
+        assert!(parse_tokenizer(b"invalid").is_err());
     }
 
     #[test]
@@ -365,6 +365,7 @@ mod tests {
     fn positions_are_required_and_bound_the_limit() {
         assert!(validate_config(br#"{"max_position_embeddings":8192}"#, 512).is_ok());
         assert!(validate_config(br#"{"max_position_embeddings":8192}"#, 8193).is_err());
+        assert!(validate_config(br#"{"max_position_embeddings":8192}"#, 2).is_err());
         assert!(validate_config(b"{}", 1).is_err());
     }
     #[test]
@@ -373,6 +374,57 @@ mod tests {
         let p=br#"{"word_embedding_dimension":768,"pooling_mode_cls_token":true,"pooling_mode_mean_tokens":false,"pooling_mode_max_tokens":false,"pooling_mode_mean_sqrt_len_tokens":false,"pooling_mode_weightedmean_tokens":false,"pooling_mode_lasttoken":false}"#;
         assert!(validate_pooling(m, p).is_ok());
         assert!(validate_pooling(b"[]", p).is_err());
+    }
+    #[test]
+    #[ignore = "requires pinned FP16 ONNX bundles and ONNX Runtime"]
+    fn real_f16_outputs_are_f32_on_cpu() {
+        let root = std::path::PathBuf::from(std::env::var_os("LENS_GTE_F16_TEST_DIR").unwrap());
+        for (name, embedding) in [
+            ("gte-modernbert-base-f16", true),
+            ("gte-reranker-modernbert-base-f16", false),
+        ] {
+            let directory = root.join(name);
+            let tokenizer =
+                parse_tokenizer(&std::fs::read(directory.join("tokenizer.json")).unwrap()).unwrap();
+            let mut builder = Session::builder(environment().unwrap()).unwrap();
+            let model = builder.commit_from_file(directory.join(FP16)).unwrap();
+            let gte = Gte {
+                identity: ServedIdentity {
+                    model: name.into(),
+                    backend: "gte",
+                    retrieval_model: true,
+                    dimensions: if embedding { Some(768) } else { None },
+                    manifest_sha256: None,
+                },
+                tokenizer,
+                model: Mutex::new(model),
+            };
+            if embedding {
+                let vector = gte
+                    .embed(&["A synthetic public search query.".into()])
+                    .unwrap();
+                let expected: Vec<f32> = serde_json::from_str(include_str!(
+                    "../tests/fixtures/gte-embedding-reference.json"
+                ))
+                .unwrap();
+                assert!(
+                    vector[0]
+                        .iter()
+                        .zip(expected)
+                        .map(|(a, b)| a * b)
+                        .sum::<f32>()
+                        > 0.999
+                );
+            } else {
+                let score = gte
+                    .score(
+                        "how to implement quick sort in python?",
+                        &["Introduction of quick sort".into()],
+                    )
+                    .unwrap()[0];
+                assert!((score - 2.46121).abs() < 0.02, "{score}");
+            }
+        }
     }
     #[test]
     #[ignore = "requires the pinned public ONNX models"]

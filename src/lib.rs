@@ -238,6 +238,11 @@ fn select_gte_bundle(
 }
 
 #[cfg(feature = "gte")]
+fn mounted_precision_matches(embedding: bool, device: Device, digest: &[u8; 32]) -> bool {
+    *digest == manifest::sha256(gte::pin(embedding, device).1)
+}
+
+#[cfg(feature = "gte")]
 fn load_gte(config: &Config, embedding: bool, device: Device) -> Option<Arc<gte::Gte>> {
     let (stage, artifacts, bundle) = if embedding {
         (
@@ -262,6 +267,14 @@ fn load_gte(config: &Config, embedding: bool, device: Device) -> Option<Arc<gte:
             select_gte_bundle(embedding, device, requested, artifacts, cache)?;
         selected_artifacts = artifacts;
         selected_bundle = Some(bundle);
+    } else if !mounted_precision_matches(embedding, device, &artifacts.manifest_sha256) {
+        let (device_name, precision) = if device == Device::Cpu {
+            ("cpu", "int8")
+        } else {
+            ("cuda", "f16")
+        };
+        eprintln!("Lens {stage} stage: {device_name} requires {precision} artifacts");
+        return None;
     }
     let model = load_stage(
         stage,
@@ -1021,8 +1034,8 @@ mod tests {
     }
 
     #[cfg(all(feature = "gte", feature = "fetch"))]
-    #[test]
-    fn a_stage_with_a_bundle_fetches_at_startup_and_stays_failed_until_verified() {
+    #[tokio::test]
+    async fn a_stage_with_a_bundle_fetches_at_startup_and_stays_failed_until_verified() {
         use crate::fetch::tests::{
             BUNDLE, Bundle, REVISION, TestServer, UseEndpoints, hf_path, serve_hf,
         };
@@ -1067,6 +1080,9 @@ mod tests {
         // A missing source leaves the stage failed. A fetched synthetic bundle
         // is verified, but its mock model still fails to load.
         assert!(load().is_none());
+        let state = Arc::new(AppState::from_config(&config));
+        let (status, _, _) = parts(ready(State(state)).await).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         serve_hf(&hf, &bundle);
         assert!(load().is_none());
         assert!(hf.hits().contains(&hf_path("model.onnx")));
@@ -1079,6 +1095,19 @@ mod tests {
                 .iter()
                 .all(|hit| hit.contains("lens-manifest.json"))
         );
+    }
+
+    #[cfg(feature = "gte")]
+    #[test]
+    fn mounted_precision_must_match_resolved_device() {
+        for embedding in [true, false] {
+            let int8 = manifest::sha256(gte::pin(embedding, Device::Cpu).1);
+            let f16 = manifest::sha256(gte::pin(embedding, Device::Cuda).1);
+            assert!(mounted_precision_matches(embedding, Device::Cpu, &int8));
+            assert!(mounted_precision_matches(embedding, Device::Cuda, &f16));
+            assert!(!mounted_precision_matches(embedding, Device::Cuda, &int8));
+            assert!(!mounted_precision_matches(embedding, Device::Cpu, &f16));
+        }
     }
 
     #[tokio::test]
