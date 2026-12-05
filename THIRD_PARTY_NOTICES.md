@@ -26,6 +26,18 @@ loads Qwen3-Embedding-0.6B and Qwen3-Reranker-0.6B weights and tokenizers
 (Apache-2.0 per their model cards) from an operator-supplied directory; the
 repository and images contain none of them.
 
+The experimental `cross-encoder` cargo feature, off by default, adds no crate
+beyond the `qwen3` graph (the same Candle crates, `tokenizers`, `sha2` and
+`serde_json`), so the notices above cover it. It loads, from an
+operator-supplied directory, the weights and tokenizers of
+mxbai-rerank-xsmall-v1 (Apache-2.0 per its model card) and
+gte-reranker-modernbert-base (Apache-2.0 per its model card). A third
+evaluation baseline, cross-encoder/ms-marco-MiniLM-L6-v2, is declared
+Apache-2.0 on its card but was trained on MS MARCO, whose dataset terms are
+non-commercial research: a licence review is required before it could ship.
+The repository and images contain none of these weights; see the
+[reranker evaluation](docs/design/reranker-eval.md).
+
 The optional `fetch` cargo feature, off by default, adds `ureq` and
 `ureq-proto` (MIT OR Apache-2.0), `rustls` (Apache-2.0 OR ISC OR MIT),
 `rustls-webpki` (ISC), `ring` (Apache-2.0 AND ISC; its source carries

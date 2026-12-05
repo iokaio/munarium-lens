@@ -5,7 +5,7 @@ name: supply chain
 # does not block merging until a maintainer makes the check required.
 # It audits licenses, advisories, bans and sources for the default
 # reference-only graph and for the all-features graph, which adds the
-# optional `qwen3` backend. The policy is in deny.toml.
+# optional `qwen3` and `cross-encoder` backends and `fetch`. The policy is in deny.toml.
 
 on:
   push:
@@ -44,3 +44,5 @@ jobs:
         run: cargo deny --locked check
       - name: All-features graph (adds qwen3)
         run: cargo deny --locked --all-features check
+      - name: Feature graph of the cross-encoder alone
+        run: cargo deny --locked --features cross-encoder check

@@ -2,8 +2,8 @@
 #
 # cargo-deny policy for Lens (maintainer-approved, 20 November 2026).
 # CI checks the default reference-only graph and the `--all-features` graph,
-# which adds the optional `qwen3` model backend, so a feature-gated
-# dependency is never outside the audited surface.
+# which adds the optional `qwen3`, `cross-encoder` and `fetch` features, so a
+# feature-gated dependency is never outside the audited surface.
 #
 # The license list follows the Munarium Server policy: permissive licenses
 # compatible with distributing Lens under Apache-2.0. Add a license only
