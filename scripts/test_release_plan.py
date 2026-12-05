@@ -32,6 +32,14 @@ class PlanTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate(*args)
 
+    def test_untrusted_or_pending_checks_do_not_pass(self):
+        for mutation in (lambda check: check.update(app={"id": 999}),
+                         lambda check: check.update(status="in_progress")):
+            args = copy.deepcopy(self.args)
+            mutation(args[8][0]["check_runs"][0])
+            with self.assertRaises(ValueError):
+                validate(*args)
+
     def test_zero_version_rehearsal_only(self):
         self.args[0] = self.args[4] = "0.0.0"
         with self.assertRaises(ValueError):

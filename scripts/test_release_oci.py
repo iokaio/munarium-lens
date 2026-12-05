@@ -35,6 +35,17 @@ class OciTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 verify(root / 'out', digest)
 
+    def test_tampered_layer_fails(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            platform(root / 'amd', 'amd64')
+            platform(root / 'arm', 'arm64')
+            digest = assemble(root / 'amd', root / 'arm', root / 'out')
+            layer_digest = hashlib.sha256(b'synthetic layer').hexdigest()
+            (root / 'out' / 'blobs' / 'sha256' / layer_digest).write_bytes(b'altered layer')
+            with self.assertRaises(ValueError):
+                verify(root / 'out', digest)
+
     def test_wrong_architecture_fails(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name)
