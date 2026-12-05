@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Check public GHCR release tags and publish only a certified, signed digest."""
+"""Check GitHub Packages release tags and publish only a certified, signed digest."""
 import argparse
 import json
+import os
 import re
 import subprocess
+import time
 import urllib.error
-import urllib.parse
 import urllib.request
 
 IMAGE = 'ghcr.io/iokaio/munarium-lens'
@@ -14,47 +15,82 @@ ISSUER = 'https://token.actions.githubusercontent.com'
 VERSION = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z')
 REVISION = re.compile(r'[0-9a-f]{40}\Z')
 DIGEST = re.compile(r'sha256:[0-9a-f]{64}\Z')
-ACCEPT = ', '.join(('application/vnd.oci.image.index.v1+json',
-                    'application/vnd.docker.distribution.manifest.list.v2+json',
-                    'application/vnd.oci.image.manifest.v1+json',
-                    'application/vnd.docker.distribution.manifest.v2+json'))
+API = 'https://api.github.com/orgs/iokaio/packages/container/munarium-lens'
 
 
-class PublicRegistry:
-    """Only anonymous, fixed-origin reads; access or transport errors fail closed."""
-    def __init__(self):
-        query = urllib.parse.urlencode({'service': 'ghcr.io', 'scope': 'repository:iokaio/munarium-lens:pull'})
-        with urllib.request.urlopen('https://ghcr.io/token?' + query, timeout=30) as response:
-            self.token = json.load(response)['token']
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ValueError('package API redirected')
 
-    def request(self, path, method='GET'):
-        request = urllib.request.Request('https://ghcr.io/v2/iokaio/munarium-lens/' + path,
-            headers={'Authorization': 'Bearer ' + self.token, 'Accept': ACCEPT,
-                     'User-Agent': 'lens-release-check'}, method=method)
-        return urllib.request.urlopen(request, timeout=30)
+
+class GitHubPackages:
+    """Read fixed-origin package versions using the job's read-only token."""
+    def __init__(self, token, opener=None):
+        if not token:
+            raise ValueError('package API token is required')
+        self._token = token
+        self._opener = opener or urllib.request.build_opener(NoRedirect())
+        self._tags = {}
+
+    def request(self, path):
+        request = urllib.request.Request(API + path,
+            headers={'Authorization': 'Bearer ' + self._token,
+                     'Accept': 'application/vnd.github+json',
+                     'X-GitHub-Api-Version': '2022-11-28',
+                     'User-Agent': 'lens-release-check'})
+        return self._opener.open(request, timeout=30)
 
     def tags(self):
-        with self.request('tags/list?n=10000') as response:
-            if response.headers.get('Link'):
-                raise ValueError('registry tag list is incomplete')
-            tags = json.load(response).get('tags') or []
-        if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
-            raise ValueError('invalid registry tag list')
-        return set(tags)
+        tags = {}
+        for page in range(1, 101):
+            try:
+                with self.request(f'/versions?per_page=100&page={page}') as response:
+                    versions = json.load(response)
+            except urllib.error.HTTPError as error:
+                if page == 1 and error.code == 404:
+                    self._tags = {}
+                    return set()
+                raise
+            if not isinstance(versions, list):
+                raise ValueError('invalid package versions response')
+            for version in versions:
+                if not isinstance(version, dict):
+                    raise ValueError('invalid package version')
+                digest = version.get('name', '')
+                metadata = version.get('metadata')
+                if not isinstance(digest, str) or not DIGEST.fullmatch(digest) or not isinstance(metadata, dict):
+                    raise ValueError('invalid package version identity')
+                container = metadata.get('container')
+                if not isinstance(container, dict) or not isinstance(container.get('tags'), list):
+                    raise ValueError('invalid package version tags')
+                for tag in container['tags']:
+                    if not isinstance(tag, str) or not re.fullmatch(r'[A-Za-z0-9_.-]+', tag):
+                        raise ValueError('invalid package tag')
+                    if tag in tags and tags[tag] != digest:
+                        raise ValueError('package tag resolves to multiple digests')
+                    tags[tag] = digest
+            if len(versions) < 100:
+                self._tags = tags
+                return set(tags)
+        raise ValueError('package versions exceed pagination limit')
 
     def digest(self, tag):
         if not re.fullmatch(r'[A-Za-z0-9_.-]+', tag):
             raise ValueError('invalid tag')
-        try:
-            with self.request('manifests/' + tag, 'HEAD') as response:
-                digest = response.headers.get('Docker-Content-Digest', '')
-        except urllib.error.HTTPError as error:
-            if error.code == 404:
-                return None
-            raise
-        if not DIGEST.fullmatch(digest):
-            raise ValueError('registry returned an invalid digest')
-        return digest
+        return self._tags.get(tag)
+
+
+def wait_tag(registry, tag, expected, attempts=20, pause=time.sleep):
+    for attempt in range(attempts):
+        registry.tags()
+        observed = registry.digest(tag)
+        if observed == expected:
+            return
+        if observed is not None and expected is not None:
+            raise ValueError('registry tag has an unexpected digest')
+        if attempt + 1 < attempts:
+            pause(1)
+    raise ValueError('package tag did not reach the expected state')
 
 
 def check(registry, version, revision, publish, digest=None, variant='cpu'):
@@ -100,27 +136,29 @@ def publish(registry, version, revision, digest, run=subprocess.run, variant='cp
         # valid signature before creating another reference to them.
         run(['cosign', 'verify', '--certificate-identity', IDENTITY,
              '--certificate-oidc-issuer', ISSUER, reference], check=True, stdout=subprocess.DEVNULL)
+    signed = False
     try:
         if sha not in tags:
             source = 'oci:oci-cuda:release' if variant == 'cuda' else 'oci:image:release'
             run(['skopeo', 'copy', '--all', '--preserve-digests', source,
                  'docker://' + IMAGE + ':' + sha], check=True)
-        if registry.digest(sha) != digest:
-            raise ValueError('revision tag differs from certified digest')
         run(['cosign', 'sign', '--yes', reference], check=True)
         run(['cosign', 'verify', '--certificate-identity', IDENTITY,
              '--certificate-oidc-issuer', ISSUER, reference], check=True, stdout=subprocess.DEVNULL)
+        signed = True
+        wait_tag(registry, sha, digest)
     except Exception:
         # A failed signer must not leave our new candidate public. A registry
         # digest deletion can remove all aliases, so refuse cleanup if any
         # other tag points to these bytes or the candidate changed.
-        if created and registry.digest(sha) == digest:
-            other = registry.tags() - {sha}
-            if any(registry.digest(tag) == digest for tag in other):
-                raise RuntimeError('cannot safely remove unsigned candidate with other aliases')
-            run(['skopeo', 'delete', 'docker://' + IMAGE + ':' + sha], check=True)
-            if registry.digest(sha) is not None:
-                raise RuntimeError('unsigned candidate cleanup did not complete')
+        if created and not signed:
+            registry.tags()
+            if registry.digest(sha) == digest:
+                other = registry.tags() - {sha}
+                if any(registry.digest(tag) == digest for tag in other):
+                    raise RuntimeError('cannot safely remove unsigned candidate with other aliases')
+                run(['skopeo', 'delete', 'docker://' + IMAGE + ':' + sha], check=True)
+                wait_tag(registry, sha, None)
         raise
     # Recheck immutable tags and version ordering after signing and before aliases.
     tags = check(registry, version, revision, True, digest, variant)
@@ -130,8 +168,7 @@ def publish(registry, version, revision, digest, run=subprocess.run, variant='cp
         if tag != version + suffix or tag not in tags:
             run(['skopeo', 'copy', '--all', '--preserve-digests',
                  'docker://' + reference, 'docker://' + IMAGE + ':' + tag], check=True)
-        if registry.digest(tag) != digest:
-            raise ValueError('promoted tag differs from certified digest')
+        wait_tag(registry, tag, digest)
 
 
 def main():
@@ -143,7 +180,7 @@ def main():
     parser.add_argument('--variant', choices=('cpu', 'cuda'), default='cpu')
     parser.add_argument('--publish-run', action='store_true')
     args = parser.parse_args()
-    registry = PublicRegistry()
+    registry = GitHubPackages(os.environ.get('GH_TOKEN'))
     if args.mode == 'plan':
         check(registry, args.version, args.revision, args.publish_run, args.digest, args.variant)
     else:
