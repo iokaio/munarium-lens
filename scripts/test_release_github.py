@@ -81,6 +81,29 @@ class ReleaseGithubTest(unittest.TestCase):
             self.assertEqual(calls[-1][:4], ['gh', 'release', 'create', 'v1.5.1'])
             self.assertIn('--draft', calls[-1])
 
+    def test_retry_verifies_existing_signature_before_uploading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            payload = root / 'munarium-lens-windows-amd64.zip'
+            signature = root / (payload.name + '.sigstore.json')
+            missing = root / 'SHA256SUMS'
+            for item in (payload, signature, missing):
+                item.write_bytes(b'fixture')
+            digest = 'sha256:' + hashlib.sha256(b'fixture').hexdigest()
+            data = {'tag_name': 'v1.5.1', 'draft': True, 'assets': [
+                {'name': payload.name, 'digest': digest}, {'name': signature.name, 'digest': digest}]}
+            calls = []
+            def execute(command, **_kwargs):
+                calls.append(command)
+                if command[:3] == ['gh', 'release', 'download']:
+                    (Path(command[-1]) / signature.name).write_bytes(b'bad signature')
+                if command[:2] == ['cosign', 'verify-blob']:
+                    raise RuntimeError('bad signature')
+                return SimpleNamespace(returncode=0, stdout=json.dumps(data), stderr='')
+            with self.assertRaisesRegex(RuntimeError, 'bad signature'):
+                release_github.ensure_release('1.5.1', [payload, signature, missing], execute)
+            self.assertFalse(any(command[:3] == ['gh', 'release', 'upload'] for command in calls))
+
 
 if __name__ == '__main__':
     unittest.main()
