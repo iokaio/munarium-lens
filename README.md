@@ -6,7 +6,8 @@ the gte ModernBERT pair through ONNX Runtime and the
 synthetic reference backend. Both stages are disabled by default and the
 listener is loopback-only. Production qualification is pending.
 
-CPU inference uses INT8; CUDA FP16 support remains under qualification. A
+CPU inference uses INT8; CUDA FP16 has passed a single-host pilot but remains
+subject to production qualification. A
 verified ONNX Runtime native library must be placed beside the bare executable.
 The synthetic reference backend remains available without model assets.
 

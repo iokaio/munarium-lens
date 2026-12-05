@@ -271,3 +271,30 @@ achieved **0.90465 docs / 0.91796 code**, compared with FP32 **0.90528 docs /
 0.93516 code**. The 512-token limit and the same fixed fixture were used for
 both exports. These authored inputs are not held out; this is a CPU-indicative
 pilot, not production qualification.
+
+## CUDA 13 FP16 indicative pilot, 5 December 2026
+
+On the workstation GTX 1650 Ti (4,096 MiB, Turing compute 7.5, driver
+616.92), the CUDA 13.0.2 cuDNN runtime container using ONNX Runtime 1.31.0
+selected both FP16 models with `LENS_DEVICE=auto` and `--gpus all`. With the
+same image and no GPU access, auto selected both CPU INT8 models; explicit
+CUDA without a GPU returned readiness 503. The matching digest-pinned CUDA
+13.0.2 devel image reported `nvcc` 13.0.88.
+
+On one synthetic query or query/passage pair, after one warm-up and ten timed
+HTTP requests, CUDA embedding p50/p95 was 47.11/69.15 ms and reranking was
+47.82/68.36 ms. Both-model startup to readiness was 6.70 s. The GPU reported
+2,346 MiB in use while both models were loaded; a separate forced-CPU run
+reported 1,226 MiB, so the indicative device-wide difference was 1,120 MiB.
+These are not isolated per-model allocations. Explicit CPU with GPU access
+also selected both INT8 models. The FP16 embedding cosine against the CPU
+FP16 reference was 0.9999989 (maximum component error 0.000616), and the
+reranker logit was 2.46094 versus CPU 2.46121. The no-GPU CPU INT8 run had
+embedding p50/p95 16.65/44.99 ms and reranking 20.63/35.25 ms, with 3.69 s
+startup; timings include HTTP and are not production capacity estimates.
+
+The CUDA provider passed a strict device probe. The models cannot load with
+ONNX Runtime's CPU execution provider entirely disabled because some graph
+nodes are assigned to CPU. Lens logs this behavior; explicit CUDA still fails
+readiness when its provider is unavailable. This is an indicative single-host
+pilot, not held-out or production qualification.

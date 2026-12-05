@@ -219,11 +219,8 @@ impl Gte {
         let builder = Session::builder(environment()?).map_err(|_| ArtifactError::LoadFailed)?;
         #[cfg(feature = "cuda")]
         let builder = if device == Device::Cuda {
-            let builder = builder
-                .with_execution_providers([ort::ep::CUDA::default().build().error_on_failure()])
-                .map_err(|_| ArtifactError::LoadFailed)?;
             builder
-                .with_disable_cpu_fallback()
+                .with_execution_providers([ort::ep::CUDA::default().build().error_on_failure()])
                 .map_err(|_| ArtifactError::LoadFailed)?
         } else {
             builder
@@ -264,6 +261,9 @@ impl Gte {
         let output = model
             .run(ort::inputs![input, mask])
             .map_err(|_| BackendError::Unavailable)?;
+        if output.len() != 1 {
+            return Err(BackendError::Unavailable);
+        }
         let (_, values) = output[0]
             .try_extract_tensor::<f32>()
             .map_err(|_| BackendError::Unavailable)?;

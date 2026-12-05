@@ -1,7 +1,8 @@
 # Model runtime and model pair
 
 **Implementation status:** CPU INT8 runs through `ort` and the pinned native
-ONNX Runtime library. CUDA FP16 and its container remain under qualification.
+ONNX Runtime library. CUDA FP16 and its container have passed a single-host
+pilot and remain under production qualification.
 
 The 5 December 2026 [decision](decisions.md) selects the Alibaba-NLP gte
 ModernBERT embedding and reranking models in INT8 and FP16 ONNX formats. The embedding

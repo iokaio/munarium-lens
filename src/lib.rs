@@ -319,6 +319,9 @@ impl AppState {
                 Device::Auto => unreachable!("automatic device must be resolved"),
             }
         );
+        if selected_device == Device::Cuda {
+            eprintln!("Lens CUDA provider verified; ONNX Runtime may place graph nodes on CPU");
+        }
         #[cfg(feature = "gte")]
         let load_selected_gte = |embedding| load_gte(config, embedding, selected_device);
         let admission =

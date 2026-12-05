@@ -85,8 +85,17 @@ For a bare CPU binary, run `python scripts/onnxruntime_package.py --kind cpu
 use `linux-x64` or `linux-arm64` on Linux. The installer downloads and checks
 the pinned Microsoft NuGet package before extracting the library and notices.
 The optional signature check requires the .NET SDK. No runtime download occurs.
-CUDA qualification is pending: the nuget.org GPU 1.31.0 package requires
-CUDA 13 while the approved deployment requires CUDA 12.
+The Linux x86_64 CUDA build uses the nuget.org GPU package and requires CUDA
+13 and cuDNN 9. NVIDIA's CUDA 13.0.2 release notes list Linux driver
+580.95.05 or newer for that toolkit; the CUDA 13 family supports the 580
+driver branch under minor-version compatibility. Use a Turing (compute 7.5)
+or newer GPU. Windows CUDA binaries are not currently packaged. See the
+[NVIDIA release notes](https://docs.nvidia.com/cuda/archive/13.0.2/cuda-toolkit-release-notes/index.html).
+The pinned CUDA container uses CUDA 13.0.2 and cuDNN 9.14.0.64.
+The CUDA provider is required and probed before selection. ONNX Runtime may
+assign individual graph nodes to its CPU execution provider; Lens logs this
+at startup. An unavailable CUDA provider never silently changes an explicit
+`cuda` request into a CPU model.
 
 ## gte models
 

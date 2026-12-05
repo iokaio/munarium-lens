@@ -39,18 +39,18 @@ Microsoft [ONNX Runtime](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime
 `7e35fdb4f5adb62f01e60798e2e5ed05108f5fbbe1cca03fbcc37903cf7c5e3b`.
 `dotnet nuget verify --all` verified both Microsoft author and NuGet repository
 signatures on 5 December 2026. The installer retains the package's `LICENSE`
-and `ThirdPartyNotices.txt` with the extracted library. CUDA package selection
-is pending the CUDA 12 distribution clarification. The nuget.org
+and `ThirdPartyNotices.txt` with the extracted library. The nuget.org
 `Microsoft.ML.OnnxRuntime.Gpu.Linux` 1.31.0 package tested here has SHA-256
 `7cd256a2b6a0713a55bbb7f60b175ff004d462d56a07572a15a2ed07456514d7`;
 its Microsoft author and NuGet repository signatures also passed
-`dotnet nuget verify --all`, but its provider requires CUDA 13.
+`dotnet nuget verify --all`; its provider requires CUDA 13.
 
-The proposed CUDA container would use NVIDIA's CUDA and cuDNN runtime image.
+The CUDA container uses NVIDIA's CUDA and cuDNN runtime image.
 NVIDIA distributes those components under the [NVIDIA Deep Learning Container
 License](https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license)
 and accompanying component terms; NVIDIA proprietary components are licensed
-for use on systems with NVIDIA GPUs. The CUDA image is not yet built or shipped.
+for use on systems with NVIDIA GPUs. The CUDA image has been tested locally
+but has not been released.
 
 The optional `fetch` cargo feature, off by default, adds `ureq` and
 `ureq-proto` (MIT OR Apache-2.0), `rustls` (Apache-2.0 OR ISC OR MIT),
