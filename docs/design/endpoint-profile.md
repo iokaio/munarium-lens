@@ -140,6 +140,6 @@ reproduce exact vectors and scores for golden fixtures. It is not a retrieval
 model. Its served names include the dimension, for example
 `lens-reference/embedding-v1-1024d` (`LENS_REFERENCE_DIMENSIONS`).
 
-The gte ONNX reranker truncates ModernBERT pairs to `LENS_MAX_INPUT_TOKENS` (512 by default), dropping the right tail of the longer side first. The model config permits up to 8,192 positions. Server sends a plain query with no rerank instruction.
+The planned gte ONNX reranker truncates ModernBERT pairs to `LENS_MAX_INPUT_TOKENS` (512 by default), dropping the right tail of the longer side first. The model config permits up to 8,192 positions. Server sends a plain query with no rerank instruction. Gte serving is currently unavailable pending the device-specific ONNX Runtime backend.
 
 The gte embedding stage outputs 768-dimensional L2-normalized CLS vectors. Server sends embedding queries and passages without instructions. The gte reranker returns a raw logit; higher scores are more relevant.

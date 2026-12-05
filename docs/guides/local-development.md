@@ -62,7 +62,7 @@ lists every refusal code and the order of checks.
 | `LENS_HOST`, `LENS_PORT` | `127.0.0.1`, `8787` | Listener address. A non-loopback host needs the service bearer or the development override. |
 | `LENS_SERVICE_BEARER_FILE` | unset | Path to the pool credential, 64 lowercase hexadecimal characters with an optional final newline. Protects inference, discovery and readiness. [Service authentication](../ops/serving.md#service-authentication) |
 | `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK` | `0` | `1` permits an unauthenticated non-loopback listener for an isolated container network. A configured service bearer still applies. |
-| `LENS_DEVICE` | `cpu` | `cpu` or `cuda`. CUDA is not yet available in this build; configured stages remain unready rather than falling back to CPU. |
+| `LENS_DEVICE` | `auto` | `auto`, `cpu`, or `cuda`. Auto selects CUDA only after its provider and startup probe succeed, otherwise CPU. CPU requires INT8; CUDA requires FP16 and never falls back when explicitly requested. Both gte paths are currently unavailable. |
 | `LENS_EMBEDDING_BACKEND`, `LENS_RERANKING_BACKEND` | `disabled` | `disabled`, `reference`, or `gte`. |
 | `LENS_EMBEDDING_ARTIFACTS`, `LENS_RERANKING_ARTIFACTS` | unset | Artifact directory of a `gte` stage. |
 | `LENS_EMBEDDING_MANIFEST_SHA256`, `LENS_RERANKING_MANIFEST_SHA256` | unset | Expected SHA-256 of that directory's `lens-manifest.json`. |
@@ -88,8 +88,9 @@ pins will be documented when the official artifacts are available. See the
 
 ## gte models
 
-Set `LENS_EMBEDDING_BACKEND=gte` and `LENS_RERANKING_BACKEND=gte` and
-provide verified directories and manifest digests for each stage. The
+Once the pending backend is implemented, set `LENS_EMBEDDING_BACKEND=gte` and
+`LENS_RERANKING_BACKEND=gte` and provide verified directories and manifest
+digests for each stage. The earlier FP16
 [manifests](../design/gte-manifests) name `gte-modernbert-base-f16` and
 `gte-reranker-modernbert-base-f16`; their SHA-256 values and full upstream
 revisions are in the [runtime page](../design/model-runtime.md#model-pair-candidates).
@@ -99,8 +100,9 @@ returns its raw logit, with higher scores indicating relevance.
 
 The accepted next runtime selects INT8 on CPU and FP16 on CUDA. Separate
 INT8 manifests and fetch pins are available for preparation, but the current
-tract backend cannot yet serve them and still uses CPU FP16. CUDA requests
-continue to fail readiness until the `ort` backend is implemented.
+tract backend cannot yet serve INT8. Gte stages fail readiness before loading
+or fetching under auto and CPU, and explicit CUDA fails readiness, until the
+`ort` backend is implemented.
 The preparatory INT8 manifest SHA-256 values are
 `d38cf053382984c960f6a84f682aa459874bb0c16b6b2ee07b29e5f35b4bcfec`
 for `gte-modernbert-base-int8` and
@@ -116,7 +118,9 @@ item, body and total-token limits.
 
 ## Fetching and offline use
 
-The optional `fetch` feature can populate an operator-owned cache. Example:
+The optional `fetch` feature can populate an operator-owned cache. This manual
+command fetches the explicitly named precision; automatic selection at startup
+is pending. Example:
 
 ```sh
 cargo build --locked --release --features fetch

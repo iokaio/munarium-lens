@@ -3,8 +3,9 @@
 ## Unreleased
 
 - Prepare the Lens 1.5.1 release.
-- Parse `LENS_DEVICE=cpu|cuda`; until CUDA support is installed, a CUDA request
-  leaves configured stages unready rather than silently falling back.
+- Parse `LENS_DEVICE=auto|cpu|cuda` with `auto` as the default. Device and
+  precision selection is pending the ONNX Runtime backend; configured gte
+  stages currently fail readiness instead of loading the wrong precision.
 
 - Pin Rust 1.100.1 for local builds and the Docker builder, including the
   builder image digest sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915.

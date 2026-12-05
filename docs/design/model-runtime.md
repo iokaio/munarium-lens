@@ -1,5 +1,10 @@
 # Model runtime and model pair
 
+**Implementation status:** the later device-selection decision requires CPU
+INT8 or CUDA FP16. The replacement `ort` backend is pending, so configured gte
+stages currently fail readiness before loading or fetching. The FP16 tract
+description below records the preceding implementation and pilot.
+
 The 5 December 2026 [decision](decisions.md) selects the Alibaba-NLP gte
 ModernBERT embedding and reranking models in FP16 ONNX format. The embedding
 output is 768-dimensional, using CLS pooling and L2 normalization. Server

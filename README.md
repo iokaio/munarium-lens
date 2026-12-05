@@ -6,6 +6,10 @@ the gte ModernBERT pair on the static `tract-onnx` CPU runtime and the
 synthetic reference backend. Both stages are disabled by default and the
 listener is loopback-only. Production qualification is pending.
 
+The maintainer has selected automatic CUDA/FP16 or CPU/INT8 serving. That
+backend is not implemented yet: configured gte stages currently fail readiness
+instead of serving CPU FP16. The synthetic reference backend remains available.
+
 The embedding model returns 768-dimensional normalized CLS vectors. The
 reranker returns a raw relevance logit. Both take plain text without Server
 instruction prefixes. Changing embedding models requires a new index. See the
@@ -18,7 +22,7 @@ Operators supply model files outside the repository or use the optional
 `fetch` feature. Lens verifies a pinned SHA-256 manifest and all listed bytes
 before loading; the binary and image contain no model weights. The
 [pinned manifests](docs/design/gte-manifests) identify the two upstream
-revisions and the exact FP16 ONNX, tokenizer and configuration files. Both
+revisions and the exact FP16 or INT8 ONNX, tokenizer and configuration files. Both
 model cards declare Apache-2.0; the upstream repositories have no LICENSE
 file. Training-data provenance review remains pending under the maintainer's
 decision to ship before that review.

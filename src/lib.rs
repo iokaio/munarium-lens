@@ -234,16 +234,11 @@ impl AppState {
     /// the artifacts, so call this off the async runtime.
     fn from_config(config: &Config) -> Self {
         let limits = config.limits.clone();
-        eprintln!(
-            "Lens device: {}",
-            match config.device {
-                Device::Cpu => "cpu",
-                Device::Cuda => "cuda",
-            }
-        );
-        // This build has no CUDA runtime yet. Fail the configured stages
-        // rather than silently serving them on CPU.
-        if config.device == Device::Cuda {
+        // This build has no CUDA provider. Once it is available, the probe
+        // must include provider registration and a successful startup run.
+        let selected_device = config.device.resolve(|| false);
+        if selected_device.is_none() {
+            eprintln!("Lens device selection failed");
             return Self {
                 embedding: if config.embedding == StageBackend::Disabled {
                     StageState::Disabled
@@ -258,6 +253,26 @@ impl AppState {
                 limits,
             };
         }
+        let selected_device = selected_device.expect("selection was checked above");
+        eprintln!(
+            "Lens selected device: {}",
+            match selected_device {
+                Device::Cpu => "cpu",
+                Device::Cuda => "cuda",
+                Device::Auto => unreachable!("automatic device must be resolved"),
+            }
+        );
+        // The current tract backend only serves FP16 on CPU. Do not load or
+        // fetch it when the selected CPU profile requires INT8 instead.
+        #[cfg(feature = "gte")]
+        let load_selected_gte = |embedding| {
+            if selected_device == Device::Cpu {
+                eprintln!("Lens gte precision: int8 (backend unavailable)");
+                None
+            } else {
+                load_gte(config, embedding)
+            }
+        };
         let admission =
             || Admission::new(limits.max_in_flight, limits.max_queue, limits.queue_timeout);
         let embedding: Option<Arc<dyn EmbeddingBackend>> = match config.embedding {
@@ -266,7 +281,7 @@ impl AppState {
                 config.reference_dimensions,
             ))),
             #[cfg(feature = "gte")]
-            StageBackend::Gte => load_gte(config, true).map(|x| x as Arc<dyn EmbeddingBackend>),
+            StageBackend::Gte => load_selected_gte(true).map(|x| x as Arc<dyn EmbeddingBackend>),
         };
         let embedding = match (config.embedding, embedding) {
             (StageBackend::Disabled, _) => StageState::Disabled,
@@ -280,7 +295,7 @@ impl AppState {
             StageBackend::Disabled => None,
             StageBackend::Reference => Some(Arc::new(reference::ReferenceReranking::new())),
             #[cfg(feature = "gte")]
-            StageBackend::Gte => load_gte(config, false).map(|x| x as Arc<dyn RerankingBackend>),
+            StageBackend::Gte => load_selected_gte(false).map(|x| x as Arc<dyn RerankingBackend>),
         };
         let reranking = match (config.reranking, reranking) {
             (StageBackend::Disabled, _) => StageState::Disabled,
@@ -895,6 +910,33 @@ mod tests {
 
     #[cfg(all(feature = "gte", feature = "fetch"))]
     #[test]
+    fn automatic_cpu_selection_does_not_fetch_the_wrong_precision() {
+        use crate::fetch::tests::{BUNDLE, REVISION, TestServer, UseEndpoints};
+        use crate::manifest::tests::Scratch;
+        let (hf, gh) = (TestServer::start(), TestServer::start());
+        let _endpoints = UseEndpoints::new(
+            format!("{}/hf", hf.origin()),
+            format!("{}/gh/", gh.origin()),
+        );
+        let cache = Scratch::new();
+        let config = gte_config(
+            StageArtifacts {
+                directory: cache.0.join(BUNDLE),
+                manifest_sha256: [7; 32],
+            },
+            Some(StageBundle {
+                bundle: BUNDLE.to_owned(),
+                revision: REVISION.to_owned(),
+            }),
+            Some(&cache.0),
+        );
+        let state = AppState::from_config(&config);
+        assert!(matches!(state.embedding, StageState::Failed));
+        assert!(hf.hits().is_empty() && gh.hits().is_empty());
+    }
+
+    #[cfg(all(feature = "gte", feature = "fetch"))]
+    #[test]
     fn a_stage_with_a_bundle_fetches_at_startup_and_stays_failed_until_verified() {
         use crate::fetch::tests::{
             BUNDLE, Bundle, REVISION, TestServer, UseEndpoints, hf_path, serve_hf,
@@ -966,6 +1008,22 @@ mod tests {
         let (status, _, body) = parts(ready(State(state)).await).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert!(!body.contains("cuda"));
+    }
+
+    #[cfg(feature = "gte")]
+    #[tokio::test]
+    async fn cpu_profiles_do_not_serve_the_obsolete_fp16_backend() {
+        for device in [Device::Auto, Device::Cpu] {
+            let config = Config {
+                device,
+                embedding: StageBackend::Gte,
+                ..Config::default()
+            };
+            let state = Arc::new(AppState::from_config(&config));
+            assert!(matches!(state.embedding, StageState::Failed));
+            let (status, _, _) = parts(ready(State(state)).await).await;
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        }
     }
 
     #[test]

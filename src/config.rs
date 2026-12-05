@@ -24,8 +24,21 @@ pub enum StageBackend {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Device {
     #[default]
+    Auto,
     Cpu,
     Cuda,
+}
+
+impl Device {
+    /// Resolve the requested device using a content-free CUDA availability probe.
+    /// Explicit CUDA never falls back to CPU.
+    pub(crate) fn resolve(self, probe_cuda: impl FnOnce() -> bool) -> Option<Self> {
+        match self {
+            Self::Cpu => Some(Self::Cpu),
+            Self::Auto => Some(if probe_cuda() { Self::Cuda } else { Self::Cpu }),
+            Self::Cuda => probe_cuda().then_some(Self::Cuda),
+        }
+    }
 }
 
 /// A verified artifact directory for a model-backed stage.
@@ -383,7 +396,7 @@ impl Default for Config {
             service_bearer_file: None,
             embedding: StageBackend::Disabled,
             reranking: StageBackend::Disabled,
-            device: Device::Cpu,
+            device: Device::Auto,
             reference_dimensions: 1024,
             embedding_artifacts: None,
             reranking_artifacts: None,
@@ -653,12 +666,13 @@ impl Config {
             1_000,
         )?;
         let device = match get("LENS_DEVICE").as_deref() {
-            None | Some("cpu") => Device::Cpu,
+            None | Some("auto") => Device::Auto,
+            Some("cpu") => Device::Cpu,
             Some("cuda") => Device::Cuda,
             Some(_) => {
                 return Err(ConfigError {
                     variable: "LENS_DEVICE",
-                    expected: "cpu or cuda",
+                    expected: "auto, cpu or cuda",
                 });
             }
         };
@@ -818,7 +832,15 @@ mod tests {
 
     #[test]
     fn validates_device_without_echoing_bad_values() {
-        assert_eq!(lookup(&[]).unwrap().device, Device::Cpu);
+        assert_eq!(lookup(&[]).unwrap().device, Device::Auto);
+        assert_eq!(
+            lookup(&[("LENS_DEVICE", "auto")]).unwrap().device,
+            Device::Auto
+        );
+        assert_eq!(
+            lookup(&[("LENS_DEVICE", "cpu")]).unwrap().device,
+            Device::Cpu
+        );
         assert_eq!(
             lookup(&[("LENS_DEVICE", "cuda")]).unwrap().device,
             Device::Cuda
@@ -826,6 +848,18 @@ mod tests {
         let error = lookup(&[("LENS_DEVICE", "private-device")]).unwrap_err();
         assert_eq!(error.variable, "LENS_DEVICE");
         assert!(!error.to_string().contains("private-device"));
+    }
+
+    #[test]
+    fn resolves_device_without_a_gpu() {
+        assert_eq!(Device::Auto.resolve(|| true), Some(Device::Cuda));
+        assert_eq!(Device::Auto.resolve(|| false), Some(Device::Cpu));
+        assert_eq!(Device::Cuda.resolve(|| true), Some(Device::Cuda));
+        assert_eq!(Device::Cuda.resolve(|| false), None);
+        assert_eq!(
+            Device::Cpu.resolve(|| panic!("CPU must not probe CUDA")),
+            Some(Device::Cpu)
+        );
     }
 
     #[test]

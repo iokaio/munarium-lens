@@ -34,7 +34,7 @@ image.
 The planned CPU INT8 and CUDA FP16 exports come from those same model
 repositories and carry the same stated model-card attribution and licence.
 INT8 model manifests and fetch pins are included for preparation; the current
-CPU backend does not yet serve them.
+backend does not yet serve them, and gte stages currently fail readiness.
 
 The approved but not yet shipped `ort` replacement would use Microsoft
 [ONNX Runtime](https://pypi.org/project/onnxruntime/1.24.4/), licensed under
