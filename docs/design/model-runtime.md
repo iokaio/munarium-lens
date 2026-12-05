@@ -1,27 +1,26 @@
 # Model runtime and model pair
 
-**Implementation status:** the later device-selection decision requires CPU
-INT8 or CUDA FP16. The replacement `ort` backend is pending, so configured gte
-stages currently fail readiness before loading or fetching. The FP16 tract
-description below records the preceding implementation and pilot.
+**Implementation status:** CPU INT8 runs through `ort` and the pinned native
+ONNX Runtime library. CUDA FP16 and its container remain under qualification.
 
 The 5 December 2026 [decision](decisions.md) selects the Alibaba-NLP gte
-ModernBERT embedding and reranking models in FP16 ONNX format. The embedding
+ModernBERT embedding and reranking models in INT8 and FP16 ONNX formats. The embedding
 output is 768-dimensional, using CLS pooling and L2 normalization. Server
 sends plain queries and passages to both stages, with no instruction prefix.
 A new embedding identity requires a new index.
 
-`tract-onnx` 0.23.10 runs the graphs on CPU as a statically linked Rust runtime;
-no separate ONNX Runtime library is needed at serving time. The default `gte`
-feature includes it; `fetch` is optional. Both stages are disabled until the
-operator configures their verified bundles. See the [local guide](../guides/local-development.md)
-and [evaluation](reranker-eval.md). FP16 and FP32 CPU performance differs;
-FP16 is the selected artifact, not a claim that all CPU arithmetic uses FP16.
+The default `gte` feature uses `ort` 2.0.0-rc.15 with ONNX Runtime 1.31.1;
+`fetch` is optional. The native library is installed before startup, with no
+runtime download. Both stages are disabled until the operator configures their
+verified bundles. See the [local guide](../guides/local-development.md) and
+[evaluation](reranker-eval.md).
 
 ## Model pair candidates
 
 | Stage | Publisher and pinned revision | Served name | Manifest SHA-256 |
 |---|---|---|---|
+| Embedding | gte-modernbert-base @ e7f32e3 | `gte-modernbert-base-int8` | `d38cf053382984c960f6a84f682aa459874bb0c16b6b2ee07b29e5f35b4bcfec` |
+| Reranking | gte-reranker-modernbert-base @ f7481e6 | `gte-reranker-modernbert-base-int8` | `bf99621dd98dfe9295b3d630c7dbe9b1905e4d23b93ed367e9c391a071f02174` |
 | Embedding | [gte-modernbert-base @ e7f32e3](https://huggingface.co/Alibaba-NLP/gte-modernbert-base/tree/e7f32e3c00f91d699e8c43b53106206bcc72bb22) | `gte-modernbert-base-f16` | `fdb767e69de6b68aa43cc34d130432e7bca0120b19b16bcc64ec16c88470c5c9` |
 | Reranking | [gte-reranker-modernbert-base @ f7481e6](https://huggingface.co/Alibaba-NLP/gte-reranker-modernbert-base/tree/f7481e6055501a30fb19d090657df9ec1f79ab2c) | `gte-reranker-modernbert-base-f16` | `b99837360a1857814bb5814983cd1d8e22452707a3be50fad6d8a75d67387229` |
 

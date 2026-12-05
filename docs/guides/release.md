@@ -2,8 +2,8 @@
 # Releasing Lens
 
 **Release is blocked.** The merged workflow still packages the previous Linux
-image and binaries, while the required ONNX Runtime backend and device-specific
-model serving are not implemented. A failing step prevents rehearsal and
+image and binaries, while CUDA serving and the complete device-specific release
+artifacts are not yet qualified. A failing step prevents rehearsal and
 publication until the release artifacts below are implemented and verified.
 The instructions after this section describe the previous workflow and must be
 updated with the final artifact names and verification commands before the
@@ -21,7 +21,8 @@ The target 1.5.1 release must provide:
   defaults to `auto`: select CUDA FP16 only after provider registration and a
   successful startup probe; otherwise select CPU INT8. Explicit CPU selects
   INT8, and explicit CUDA fails readiness when unavailable. Device selection
-  precedes any model fetch. Neither precision is currently served.
+  precedes any model fetch. CPU INT8 has passed local smoke tests; CUDA FP16
+  remains unqualified.
 - Checksums, signatures, provenance, certification and pulled-image smoke
   tests covering the actual CPU and CUDA artifacts, with Windows and native
   Linux builds included. The CUDA build is compile-only on hosted CI; local

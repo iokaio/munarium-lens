@@ -62,7 +62,7 @@ lists every refusal code and the order of checks.
 | `LENS_HOST`, `LENS_PORT` | `127.0.0.1`, `8787` | Listener address. A non-loopback host needs the service bearer or the development override. |
 | `LENS_SERVICE_BEARER_FILE` | unset | Path to the pool credential, 64 lowercase hexadecimal characters with an optional final newline. Protects inference, discovery and readiness. [Service authentication](../ops/serving.md#service-authentication) |
 | `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK` | `0` | `1` permits an unauthenticated non-loopback listener for an isolated container network. A configured service bearer still applies. |
-| `LENS_DEVICE` | `auto` | `auto`, `cpu`, or `cuda`. Auto selects CUDA only after its provider and startup probe succeed, otherwise CPU. CPU requires INT8; CUDA requires FP16 and never falls back when explicitly requested. Both gte paths are currently unavailable. |
+| `LENS_DEVICE` | `auto` | `auto`, `cpu`, or `cuda`. Auto selects CUDA only after its provider and startup probe succeed, otherwise CPU. CPU uses INT8; CUDA requires FP16 and never falls back when explicitly requested. CUDA is not yet qualified. |
 | `LENS_EMBEDDING_BACKEND`, `LENS_RERANKING_BACKEND` | `disabled` | `disabled`, `reference`, or `gte`. |
 | `LENS_EMBEDDING_ARTIFACTS`, `LENS_RERANKING_ARTIFACTS` | unset | Artifact directory of a `gte` stage. |
 | `LENS_EMBEDDING_MANIFEST_SHA256`, `LENS_RERANKING_MANIFEST_SHA256` | unset | Expected SHA-256 of that directory's `lens-manifest.json`. |
@@ -80,15 +80,17 @@ lists every refusal code and the order of checks.
 The defaults are placeholders for local checks, not measured capacity. An
 invalid value stops startup with a message naming the variable.
 
-CUDA support through ONNX Runtime is approved but not implemented. The
-candidate ONNX Runtime 1.24.x GPU distribution requires CUDA 12.8 or newer
-within the CUDA 12 family and cuDNN 9.x; final versions and native-library
-pins will be documented when the official artifacts are available. See the
-[ONNX Runtime CUDA requirements](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html).
+For a bare CPU binary, run `python scripts/onnxruntime_package.py --kind cpu
+--platform win-x64 --output <binary-directory> --verify-signature` on Windows;
+use `linux-x64` or `linux-arm64` on Linux. The installer downloads and checks
+the pinned Microsoft NuGet package before extracting the library and notices.
+The optional signature check requires the .NET SDK. No runtime download occurs.
+CUDA qualification is pending: the nuget.org GPU 1.31.1 package requires
+CUDA 13 while the approved deployment requires CUDA 12.
 
 ## gte models
 
-Once the pending backend is implemented, set `LENS_EMBEDDING_BACKEND=gte` and
+Set `LENS_EMBEDDING_BACKEND=gte` and
 `LENS_RERANKING_BACKEND=gte` and provide verified directories and manifest
 digests for each stage. The earlier FP16
 [manifests](../design/gte-manifests) name `gte-modernbert-base-f16` and
@@ -98,16 +100,16 @@ No instructions are added; Server must send plain query and passage text.
 The embedder uses CLS pooling followed by L2 normalization. The reranker
 returns its raw logit, with higher scores indicating relevance.
 
-The accepted next runtime selects INT8 on CPU and FP16 on CUDA. Separate
-INT8 manifests and fetch pins are available for preparation, but the current
-tract backend cannot yet serve INT8. Gte stages fail readiness before loading
-or fetching under auto and CPU, and explicit CUDA fails readiness, until the
-`ort` backend is implemented.
-The preparatory INT8 manifest SHA-256 values are
+CPU uses INT8 and CUDA is intended to use FP16. The INT8 manifest SHA-256 values are
 `d38cf053382984c960f6a84f682aa459874bb0c16b6b2ee07b29e5f35b4bcfec`
 for `gte-modernbert-base-int8` and
 `bf99621dd98dfe9295b3d630c7dbe9b1905e4d23b93ed367e9c391a071f02174`
 for `gte-reranker-modernbert-base-int8`.
+
+Known limitation: on five synthetic inputs INT8 embedding cosine agreement
+with FP32 ranged from 0.95860 to 0.98377. On the authored dense-retrieval
+pilot INT8 nDCG@10 was 0.90465 docs / 0.91796 code, versus FP32 0.90528 /
+0.93516. See the [evaluation](../design/reranker-eval.md).
 
 Both configs permit 8,192 positions. `LENS_MAX_INPUT_TOKENS` defaults to 512,
 and a value above the model's limit prevents loading. Embedding input over
@@ -119,24 +121,25 @@ item, body and total-token limits.
 ## Fetching and offline use
 
 The optional `fetch` feature can populate an operator-owned cache. This manual
-command fetches the explicitly named precision; automatic selection at startup
-is pending. Example:
+command fetches the explicitly named precision. Example:
 
 ```sh
 cargo build --locked --release --features fetch
-munarium-lens fetch --bundle gte-reranker-modernbert-base-f16 \
+munarium-lens fetch --bundle gte-reranker-modernbert-base-int8 \
   --revision f7481e6055501a30fb19d090657df9ec1f79ab2c \
-  --manifest-sha256 b99837360a1857814bb5814983cd1d8e22452707a3be50fad6d8a75d67387229 \
+  --manifest-sha256 bf99621dd98dfe9295b3d630c7dbe9b1905e4d23b93ed367e9c391a071f02174 \
   --cache-dir /srv/lens-cache
 ```
 
-For the embedder use `gte-modernbert-base-f16`, revision
+For the embedder use `gte-modernbert-base-int8`, revision
 `e7f32e3c00f91d699e8c43b53106206bcc72bb22`, and digest
-`fdb767e69de6b68aa43cc34d130432e7bca0120b19b16bcc64ec16c88470c5c9`.
+`d38cf053382984c960f6a84f682aa459874bb0c16b6b2ee07b29e5f35b4bcfec`.
 A `fetch` build can instead set the corresponding `LENS_*_BUNDLE`,
 `LENS_*_BUNDLE_REVISION`, manifest digest and `LENS_MODEL_CACHE_DIR` for
 startup fetching. With no bundle setting no outbound request occurs. The
-fetcher uses HTTPS, fixed sources and allowlisted redirects; proxy settings
+configured gte bundle and digest must identify a pinned precision; Lens then
+uses the selected device's corresponding compiled-in pin and cache directory.
+The fetcher uses HTTPS, fixed sources and allowlisted redirects; proxy settings
 change the route, not the target. Store weights outside the checkout.
 
 For the gte pins, Lens verifies its embedded manifest against the supplied

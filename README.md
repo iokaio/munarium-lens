@@ -2,13 +2,13 @@
 
 Munarium Lens is the optional self-hosted embedding and reranking endpoint for
 [Munarium Server](https://github.com/iokaio/munarium). The default build includes
-the gte ModernBERT pair on the static `tract-onnx` CPU runtime and the
+the gte ModernBERT pair through ONNX Runtime and the
 synthetic reference backend. Both stages are disabled by default and the
 listener is loopback-only. Production qualification is pending.
 
-The maintainer has selected automatic CUDA/FP16 or CPU/INT8 serving. That
-backend is not implemented yet: configured gte stages currently fail readiness
-instead of serving CPU FP16. The synthetic reference backend remains available.
+CPU inference uses INT8; CUDA FP16 support remains under qualification. A
+verified ONNX Runtime native library must be placed beside the bare executable.
+The synthetic reference backend remains available without model assets.
 
 The embedding model returns 768-dimensional normalized CLS vectors. The
 reranker returns a raw relevance logit. Both take plain text without Server

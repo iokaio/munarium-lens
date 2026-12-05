@@ -237,6 +237,11 @@ session loads and may be affected by OS file caching.
 | Reranking | INT8 | 0.466 s | 14.12 / 15.39 ms |
 | Reranking | FP32 | 2.152 s | 24.89 / 29.57 ms |
 
+With padding disabled, the quick-sort reference pair returned an INT8 logit
+of 2.20288 in ONNX Runtime 1.32.0 and in the Lens CPU smoke test using the
+pinned 1.31.1 native library. The ignored real-weight test uses an absolute
+logit tolerance of 0.02 and requires INT8/FP32 embedding cosine above 0.95.
+
 After CLS pooling and normalization, INT8 versus FP32 cosine agreement on the
 five inputs was 0.95949, 0.95860, 0.97024, 0.96721 and 0.98377. The inputs,
 in order, were “A synthetic public search query.”, “How do I sort a list of
@@ -256,3 +261,13 @@ documentation score increased by 0.00324, so the specified 0.02 documentation
 drop threshold was not crossed. INT8 MRR@10 was 0.93056 / 0.98529 and
 recall@10 was 0.98611 / 1.0. This is an authored, non-held-out CPU pilot, not
 production qualification.
+
+Dense retrieval on the same 70-query fixture used all `para@1` chunks of each
+family's corpus (1,025 documentation and 867 code chunks), rather than the
+BM25 top-20 candidates. Query and chunk vectors used CLS pooling and L2
+normalization; cosine-ranked chunks were deduplicated by file before nDCG@10,
+as in the reranker protocol. With Python ONNX Runtime 1.32 on CPU, INT8
+achieved **0.90465 docs / 0.91796 code**, compared with FP32 **0.90528 docs /
+0.93516 code**. The 512-token limit and the same fixed fixture were used for
+both exports. These authored inputs are not held out; this is a CPU-indicative
+pilot, not production qualification.
