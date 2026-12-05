@@ -14,11 +14,10 @@ Protocols:
           family corpus, as the Server would send them.
   file8k  candidates are the top 20 whole files, each cut to 8,192 bytes (the
           Server's default max_document_bytes), on the first query of each
-          family by default (--file-stride). Qwen3 needs minutes per query on
-          this CPU, so the protocol is a latency and truncation probe, not a
-          quality comparison. It exercises long inputs and per-model truncation.
+          family by default (--file-stride). This protocol is a latency and
+          truncation probe, not a quality comparison. It exercises long inputs and per-model truncation.
 
-Usage (Windows or Linux; the binary needs the `qwen3,cross-encoder` features):
+Usage (Windows or Linux; the binary uses the default `gte` feature):
   python scripts/rerank_eval.py --server-repo <server-checkout> \
       --binary target/release/munarium-lens --models <bundle-directory> \
       --out results.json
@@ -28,6 +27,7 @@ text is used; no request text is logged.
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import fnmatch
 import json
 import math
@@ -44,13 +44,10 @@ DOCUMENT_BYTES = 8192
 CHUNK_CHARS = 800
 BM25_K1, BM25_B = 1.2, 0.75
 FILE_STRIDE = 36  # the long-document protocol takes query 0, 36, ... of a family
-INSTRUCTION = "Given a web search query, retrieve relevant passages that answer the query"
 
 # name, bundle directory, backend, max input tokens (the operator limit)
 ARMS = [
-    ("qwen3-reranker-0.6b-f32", "qwen3-reranker-0.6b-f32", "qwen3", 4096),
-    ("mxbai-rerank-xsmall-v1-f32", "mxbai-rerank-xsmall-v1-f32", "cross-encoder", 512),
-    ("gte-reranker-modernbert-base-f32", "gte-reranker-modernbert-base-f32", "cross-encoder", 4096),
+    ("gte-reranker-modernbert-base-f16", "gte-reranker-modernbert-base-f16", "gte", 4096),
 ]
 
 
@@ -266,7 +263,7 @@ def serve(binary, models, arm, port):
             time.sleep(0.2)
 
 
-def rerank_arm(binary, models, arm, port, lists, protocol):
+def rerank_arm(binary, models, arm, port, lists, protocol, concurrency):
     name = arm[0]
     process, url, load = serve(binary, models, arm, port)
     out = {"load_seconds": load}
@@ -274,13 +271,16 @@ def rerank_arm(binary, models, arm, port, lists, protocol):
         first = lists["chunk"][0]
         post(url + "/v1/rerank", {"model": name, "query": first["query"], "documents": first["documents"][:2]})
         items = lists[protocol]
+        def score_one(item):
+            data, seconds = post(url + "/v1/rerank", {"model": name, "query": item["query"], "documents": item["documents"]})
+            return seconds, [r["index"] for r in data["results"]]
+
         latencies, rows = [], []
-        for item in items:
-            query = f"<Instruct>: {INSTRUCTION}\n<Query>: {item['query']}" if arm[2] == "qwen3" else item["query"]
-            data, seconds = post(url + "/v1/rerank", {"model": name, "query": query, "documents": item["documents"]})
-            latencies.append(seconds)
-            print(f"  {name} {protocol} {len(latencies)}/{len(items)} {seconds:.1f}s", file=sys.stderr, flush=True)
-            rows.append([r["index"] for r in data["results"]])
+        with ThreadPoolExecutor(max_workers=concurrency) as executor:
+            for seconds, order in executor.map(score_one, items):
+                latencies.append(seconds)
+                rows.append(order)
+                print(f"  {name} {protocol} {len(latencies)}/{len(items)} {seconds:.1f}s", file=sys.stderr, flush=True)
         out.update(orders=rows, latencies=latencies, documents=[len(i["documents"]) for i in items])
         out["peak_rss_bytes"] = peak_rss(process.pid)
     finally:
@@ -321,12 +321,16 @@ def main():
     parser.add_argument("--port", type=int, default=18741)
     parser.add_argument("--only", nargs="*", help="arm names to run")
     parser.add_argument("--file-stride", type=int, default=FILE_STRIDE)
+    parser.add_argument("--chunk-only", action="store_true")
+    parser.add_argument("--concurrency", type=int, choices=range(1, 5), default=1)
     args = parser.parse_args()
     FILE_STRIDE = args.file_stride
 
     commit = git(args.server_repo, "rev-parse", args.commit).decode().strip()
     fixture = json.loads(git(args.server_repo, "show", f"{commit}:{args.fixture}").decode())
     lists = build_lists(fixture, args.server_repo, commit)
+    if args.chunk_only:
+        lists.pop("file8k")
     print(f"server commit {commit}; "
           + ", ".join(f"{p}: {len(v)} queries" for p, v in lists.items()), file=sys.stderr)
 
@@ -340,7 +344,7 @@ def main():
             if path.exists() or (args.only and arm[0] not in args.only):
                 continue
             print(f"running {arm[0]} {protocol}", file=sys.stderr, flush=True)
-            path.write_text(json.dumps(rerank_arm(args.binary, args.models, arm, args.port + number, lists, protocol)))
+            path.write_text(json.dumps(rerank_arm(args.binary, args.models, arm, args.port + number, lists, protocol, args.concurrency)))
 
     orders = {p: {"none (BM25)": [list(range(len(i["documents"]))) for i in items]} for p, items in lists.items()}
     runs = {}

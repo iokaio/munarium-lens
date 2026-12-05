@@ -14,12 +14,8 @@ serde = { version = "=1.0.229", features = ["derive"] }
 subtle = { version = "=2.6.1", default-features = false }
 tokio = { version = "=1.53.3", features = ["macros", "net", "rt", "signal", "sync", "time"] }
 
-# Optional `qwen3` and `cross-encoder` backends: pure-Rust CPU inference with
-# Candle. Off by default
-# so the reference build carries no ML dependencies.
-candle-core = { version = "=0.11.1", default-features = false, optional = true }
-candle-nn = { version = "=0.11.1", default-features = false, optional = true }
-candle-transformers = { version = "=0.11.1", default-features = false, optional = true }
+# Static ONNX runtime and tokenizer for the gte model pair.
+tract-onnx = { version = "=0.23.10", optional = true }
 serde_json = { version = "=1.0.154", optional = true }
 sha2 = { version = "=0.11.1", optional = true }
 tokenizers = { version = "=0.23.2", default-features = false, features = ["fancy-regex"], optional = true }
@@ -32,12 +28,9 @@ ureq = { version = "=3.5.2", default-features = false, features = ["rustls"], op
 tempfile = { version = "=3.27.0", optional = true }
 
 [features]
-default = ["cross-encoder"]
-qwen3 = ["dep:candle-core", "dep:candle-nn", "dep:candle-transformers", "dep:serde_json", "dep:sha2", "dep:tokenizers"]
+default = ["gte"]
+gte = ["dep:tract-onnx", "dep:serde_json", "dep:sha2", "dep:tokenizers"]
 fetch = ["dep:serde_json", "dep:sha2", "dep:tempfile", "dep:ureq"]
-# Cross-encoder rerankers on the same Candle runtime
-# (docs/design/reranker-eval.md). Independent of `qwen3`.
-cross-encoder = ["dep:candle-core", "dep:candle-nn", "dep:candle-transformers", "dep:serde_json", "dep:sha2", "dep:tokenizers"]
 
 [dev-dependencies]
 serde_json = "=1.0.154"

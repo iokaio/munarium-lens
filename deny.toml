@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # cargo-deny policy for Lens (maintainer-approved, 20 November 2026).
-# CI checks the default reference-only graph and the `--all-features` graph,
-# which adds the optional `qwen3`, `cross-encoder` and `fetch` features, so a
+# CI checks the default gte graph and the `--all-features` graph,
+# which adds the optional `fetch` feature, so a
 # feature-gated dependency is never outside the audited surface.
 #
 # The license list follows the Munarium Server policy: permissive licenses
@@ -47,27 +47,7 @@ allow = ["CDLA-Permissive-2.0"]
 # including unmaintained and unsound notices, fails the check. An exception
 # needs a reasoned entry in `ignore` with its revisit condition.
 yanked = "deny"
-ignore = [
-    # paste is unmaintained (RUSTSEC-2024-0436). APPROVED by the maintainer
-    # on 20 November 2026.
-    #
-    # Where: only in the optional `qwen3` graph, as a compile-time proc-macro
-    # reached only through Candle's matrix-multiply crates (gemm 0.19.0, the
-    # latest release, and its gemm-* siblings), which use it for identifier
-    # concatenation (`cargo tree -i paste --features qwen3`). It is absent
-    # from the default reference-only graph, build and image.
-    #
-    # Why accepted: an UNMAINTAINED-crate advisory, not a vulnerability. It
-    # runs only inside the compiler at build time and is not linked into the
-    # binary as runtime code, so it parses no request data. There is no fixed
-    # release and no maintained alternative Lens could choose, because the
-    # latest gemm still depends on it.
-    #
-    # Re-evaluate when: any vulnerability advisory lands against paste
-    # (blocking), or gemm or Candle drop it (take that release). Lens must
-    # not use paste directly.
-    "RUSTSEC-2024-0436",
-]
+ignore = []
 
 [bans]
 multiple-versions = "warn"

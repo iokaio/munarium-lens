@@ -15,15 +15,9 @@ pub enum StageBackend {
     Disabled,
     /// The deterministic reference backend. Not a retrieval model.
     Reference,
-    /// Qwen3-Embedding or Qwen3-Reranker on Candle, CPU. Present only in a
-    /// build with the `qwen3` feature.
-    #[cfg(feature = "qwen3")]
-    Qwen3,
-    /// A compact cross-encoder reranker (DeBERTa-v2 or ModernBERT
-    /// sequence classifier) on Candle, CPU. Reranking only; present only in a
-    /// build with the `cross-encoder` feature.
-    #[cfg(feature = "cross-encoder")]
-    CrossEncoder,
+    /// gte ModernBERT on ONNX, CPU.
+    #[cfg(feature = "gte")]
+    Gte,
 }
 
 /// A verified artifact directory for a model-backed stage.
@@ -425,21 +419,11 @@ fn number(
     }
 }
 
-#[cfg(feature = "qwen3")]
-const BACKENDS: &str = "disabled, reference or qwen3";
-#[cfg(not(feature = "qwen3"))]
-const BACKENDS: &str = "disabled or reference";
-
-/// What a stage variable accepts in this build. A cross-encoder only ranks.
-fn expected_backends(variable: &str) -> &'static str {
-    let reranking = variable == "LENS_RERANKING_BACKEND";
-    match (
-        cfg!(feature = "qwen3"),
-        cfg!(feature = "cross-encoder") && reranking,
-    ) {
-        (true, true) => "disabled, reference, qwen3 or cross-encoder",
-        (false, true) => "disabled, reference or cross-encoder",
-        _ => BACKENDS,
+fn expected_backends(_variable: &str) -> &'static str {
+    if cfg!(feature = "gte") {
+        "disabled, reference or gte"
+    } else {
+        "disabled or reference"
     }
 }
 
@@ -450,12 +434,8 @@ fn backend(
     match get(variable).as_deref().map(str::trim) {
         None | Some("disabled") => Ok(StageBackend::Disabled),
         Some("reference") => Ok(StageBackend::Reference),
-        #[cfg(feature = "qwen3")]
-        Some("qwen3") => Ok(StageBackend::Qwen3),
-        #[cfg(feature = "cross-encoder")]
-        Some("cross-encoder") if variable == "LENS_RERANKING_BACKEND" => {
-            Ok(StageBackend::CrossEncoder)
-        }
+        #[cfg(feature = "gte")]
+        Some("gte") => Ok(StageBackend::Gte),
         Some(_) => Err(ConfigError {
             variable,
             expected: expected_backends(variable),
@@ -620,10 +600,8 @@ fn artifacts(
 fn is_model_backed(backend: StageBackend) -> bool {
     match backend {
         StageBackend::Disabled | StageBackend::Reference => false,
-        #[cfg(feature = "qwen3")]
-        StageBackend::Qwen3 => true,
-        #[cfg(feature = "cross-encoder")]
-        StageBackend::CrossEncoder => true,
+        #[cfg(feature = "gte")]
+        StageBackend::Gte => true,
     }
 }
 
@@ -844,61 +822,11 @@ mod tests {
         assert_eq!(error.variable, "LENS_EMBEDDING_ARTIFACTS");
     }
 
-    #[cfg(not(feature = "cross-encoder"))]
+    #[cfg(feature = "gte")]
     #[test]
-    fn refuses_the_cross_encoder_backend_in_a_build_without_it() {
-        let error = lookup(&[("LENS_RERANKING_BACKEND", "cross-encoder")]).unwrap_err();
-        assert_eq!(error.variable, "LENS_RERANKING_BACKEND");
-    }
-
-    #[cfg(feature = "cross-encoder")]
-    #[test]
-    fn a_cross_encoder_only_reranks_and_needs_artifacts() {
-        let error = lookup(&[("LENS_EMBEDDING_BACKEND", "cross-encoder")]).unwrap_err();
-        assert_eq!(error.variable, "LENS_EMBEDDING_BACKEND");
-        assert!(!error.expected.contains("cross-encoder"));
-        let error = lookup(&[("LENS_RERANKING_BACKEND", "cross-encoder")]).unwrap_err();
+    fn gte_needs_artifacts() {
+        let error = lookup(&[("LENS_RERANKING_BACKEND", "gte")]).unwrap_err();
         assert_eq!(error.variable, "LENS_RERANKING_ARTIFACTS");
-        let digest = "0f".repeat(32);
-        let config = lookup(&[
-            ("LENS_RERANKING_BACKEND", "cross-encoder"),
-            ("LENS_RERANKING_ARTIFACTS", "/srv/lens/reranker"),
-            ("LENS_RERANKING_MANIFEST_SHA256", &digest),
-        ])
-        .unwrap();
-        assert_eq!(config.reranking, StageBackend::CrossEncoder);
-        assert_eq!(config.embedding, StageBackend::Disabled);
-        let error = lookup(&[("LENS_RERANKING_BACKEND", "other")]).unwrap_err();
-        assert!(error.expected.contains("cross-encoder"));
-    }
-
-    #[cfg(not(feature = "qwen3"))]
-    #[test]
-    fn refuses_the_qwen3_backend_in_a_build_without_it() {
-        let error = lookup(&[("LENS_EMBEDDING_BACKEND", "qwen3")]).unwrap_err();
-        assert_eq!(error.variable, "LENS_EMBEDDING_BACKEND");
-        assert_eq!(error.expected, "disabled or reference");
-    }
-
-    #[cfg(feature = "qwen3")]
-    #[test]
-    fn requires_artifacts_for_a_qwen3_stage() {
-        let error = lookup(&[("LENS_RERANKING_BACKEND", "qwen3")]).unwrap_err();
-        assert_eq!(error.variable, "LENS_RERANKING_ARTIFACTS");
-        let error = lookup(&[
-            ("LENS_RERANKING_BACKEND", "qwen3"),
-            ("LENS_RERANKING_ARTIFACTS", "/srv/lens/reranker"),
-        ])
-        .unwrap_err();
-        assert_eq!(error.variable, "LENS_RERANKING_MANIFEST_SHA256");
-        let digest = "0f".repeat(32);
-        let config = lookup(&[
-            ("LENS_RERANKING_BACKEND", "qwen3"),
-            ("LENS_RERANKING_ARTIFACTS", "/srv/lens/reranker"),
-            ("LENS_RERANKING_MANIFEST_SHA256", &digest),
-        ])
-        .unwrap();
-        assert_eq!(config.reranking, StageBackend::Qwen3);
     }
 
     const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
@@ -922,7 +850,7 @@ mod tests {
     #[test]
     fn refuses_a_bundle_in_a_build_without_the_fetcher() {
         let error = lookup(&[
-            ("LENS_EMBEDDING_BUNDLE", "qwen3-embedding-0.6b-f32-1024d"),
+            ("LENS_EMBEDDING_BUNDLE", "gte-modernbert-base-f16"),
             ("LENS_EMBEDDING_BUNDLE_REVISION", COMMIT),
         ])
         .unwrap_err();
@@ -930,13 +858,13 @@ mod tests {
         assert_eq!(error.expected, "unset: this build has no fetch feature");
     }
 
-    #[cfg(all(feature = "fetch", feature = "qwen3"))]
+    #[cfg(all(feature = "fetch", feature = "gte"))]
     #[test]
     fn reads_a_pinned_bundle_into_the_cache() {
         let digest = "0f".repeat(32);
         let base = [
-            ("LENS_EMBEDDING_BACKEND", "qwen3"),
-            ("LENS_EMBEDDING_BUNDLE", "qwen3-embedding-0.6b-f32-1024d"),
+            ("LENS_EMBEDDING_BACKEND", "gte"),
+            ("LENS_EMBEDDING_BUNDLE", "gte-modernbert-base-f16"),
             ("LENS_EMBEDDING_BUNDLE_REVISION", COMMIT),
             ("LENS_EMBEDDING_MANIFEST_SHA256", digest.as_str()),
             ("LENS_MODEL_CACHE_DIR", "/var/cache/lens"),
@@ -945,7 +873,7 @@ mod tests {
         assert_eq!(
             config.embedding_bundle,
             Some(StageBundle {
-                bundle: "qwen3-embedding-0.6b-f32-1024d".to_owned(),
+                bundle: "gte-modernbert-base-f16".to_owned(),
                 revision: COMMIT.to_owned(),
             })
         );
@@ -954,7 +882,7 @@ mod tests {
         assert_eq!(cache.file_timeout, DEFAULT_FILE_TIMEOUT);
         assert_eq!(
             config.embedding_artifacts.unwrap().directory,
-            PathBuf::from("/var/cache/lens").join("qwen3-embedding-0.6b-f32-1024d")
+            PathBuf::from("/var/cache/lens").join("gte-modernbert-base-f16")
         );
         let with = |extra: &[(&'static str, &'static str)]| {
             let mut pairs = base.to_vec();
@@ -1211,13 +1139,13 @@ mod tests {
         assert_eq!(config, Config::default());
     }
 
-    #[cfg(all(feature = "fetch", feature = "qwen3"))]
+    #[cfg(all(feature = "fetch", feature = "gte"))]
     #[test]
     fn a_bundle_reads_the_proxy_settings() {
         let digest = "0f".repeat(32);
         let base = [
-            ("LENS_EMBEDDING_BACKEND", "qwen3"),
-            ("LENS_EMBEDDING_BUNDLE", "qwen3-embedding-0.6b-f32-1024d"),
+            ("LENS_EMBEDDING_BACKEND", "gte"),
+            ("LENS_EMBEDDING_BUNDLE", "gte-modernbert-base-f16"),
             ("LENS_EMBEDDING_BUNDLE_REVISION", COMMIT),
             ("LENS_EMBEDDING_MANIFEST_SHA256", digest.as_str()),
             ("LENS_MODEL_CACHE_DIR", "/var/cache/lens"),

@@ -22,17 +22,13 @@ jobs:
       - run: cargo test --locked --offline
       - run: cargo build --locked --offline
 
-  # The optional features, alone and together: the qwen3 model backend
-  # (Candle), the default cross-encoder reranker backend (the same Candle
-  # crates), the verified bundle fetcher, and the model image's build. No
-  # test downloads weights or reaches a real host: the fetcher's tests
-  # resolve only 127.0.0.1, and the real-weight test is #[ignore]d.
+  # Exercise the optional verified bundle fetcher.
   lens-features:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        features: ["fetch", "qwen3", "qwen3,fetch", "cross-encoder", "cross-encoder,fetch"]
+        features: ["fetch"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

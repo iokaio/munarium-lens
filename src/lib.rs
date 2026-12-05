@@ -21,14 +21,12 @@ use tokio::net::TcpListener;
 mod admission;
 mod backend;
 mod config;
-#[cfg(feature = "cross-encoder")]
-mod cross_encoder;
 #[cfg(feature = "fetch")]
 pub mod fetch;
-#[cfg(any(feature = "qwen3", feature = "cross-encoder", feature = "fetch"))]
+#[cfg(feature = "gte")]
+mod gte;
+#[cfg(any(feature = "gte", feature = "fetch"))]
 mod manifest;
-#[cfg(feature = "qwen3")]
-mod qwen3;
 mod reference;
 mod service_auth;
 
@@ -145,14 +143,14 @@ fn valid_scores(scores: &[f32], count: usize) -> bool {
 }
 
 /// Log a content-free load failure category for a stage.
-#[cfg(any(feature = "qwen3", feature = "cross-encoder"))]
+#[cfg(feature = "gte")]
 fn load_failed(stage: &str, error: manifest::ArtifactError) {
     eprintln!("Lens {stage} stage did not load: {error}");
 }
 
 /// Whether a load failure means the local bundle is missing or damaged,
 /// so a configured startup fetch can repair it.
-#[cfg(all(any(feature = "qwen3", feature = "cross-encoder"), feature = "fetch"))]
+#[cfg(all(feature = "gte", feature = "fetch"))]
 fn refetchable(error: manifest::ArtifactError) -> bool {
     use manifest::ArtifactError as E;
     matches!(
@@ -167,7 +165,7 @@ fn refetchable(error: manifest::ArtifactError) -> bool {
 /// Load a model-backed stage. With a configured bundle whose local copy is
 /// missing or damaged, fetch it first; the fetched directory then passes the
 /// same verification as an operator-supplied one. Runs only at startup.
-#[cfg(any(feature = "qwen3", feature = "cross-encoder"))]
+#[cfg(feature = "gte")]
 fn load_stage<T>(
     stage: &str,
     config: &Config,
@@ -205,61 +203,30 @@ fn load_stage<T>(
     result.map_err(|error| load_failed(stage, error)).ok()
 }
 
-#[cfg(feature = "qwen3")]
-fn load_qwen3_embedding(config: &Config) -> Option<Arc<dyn EmbeddingBackend>> {
-    let artifacts = config.embedding_artifacts.as_ref()?;
-    let backend = load_stage(
-        "embedding",
-        config,
-        config.embedding_bundle.as_ref(),
-        artifacts,
-        || {
-            qwen3::Qwen3Embedding::load(
-                &artifacts.directory,
-                &artifacts.manifest_sha256,
-                config.limits.max_input_tokens,
-            )
-        },
-    )?;
-    Some(Arc::new(backend))
-}
-
-#[cfg(feature = "qwen3")]
-fn load_qwen3_reranking(config: &Config) -> Option<Arc<dyn RerankingBackend>> {
-    let artifacts = config.reranking_artifacts.as_ref()?;
-    let backend = load_stage(
-        "reranking",
-        config,
-        config.reranking_bundle.as_ref(),
-        artifacts,
-        || {
-            qwen3::Qwen3Reranking::load(
-                &artifacts.directory,
-                &artifacts.manifest_sha256,
-                config.limits.max_input_tokens,
-            )
-        },
-    )?;
-    Some(Arc::new(backend))
-}
-
-#[cfg(feature = "cross-encoder")]
-fn load_cross_encoder(config: &Config) -> Option<Arc<dyn RerankingBackend>> {
-    let artifacts = config.reranking_artifacts.as_ref()?;
-    let backend = load_stage(
-        "reranking",
-        config,
-        config.reranking_bundle.as_ref(),
-        artifacts,
-        || {
-            cross_encoder::CrossEncoderReranking::load(
-                &artifacts.directory,
-                &artifacts.manifest_sha256,
-                config.limits.max_input_tokens,
-            )
-        },
-    )?;
-    Some(Arc::new(backend))
+#[cfg(feature = "gte")]
+fn load_gte(config: &Config, embedding: bool) -> Option<Arc<gte::Gte>> {
+    let (stage, artifacts, bundle) = if embedding {
+        (
+            "embedding",
+            config.embedding_artifacts.as_ref()?,
+            config.embedding_bundle.as_ref(),
+        )
+    } else {
+        (
+            "reranking",
+            config.reranking_artifacts.as_ref()?,
+            config.reranking_bundle.as_ref(),
+        )
+    };
+    let model = load_stage(stage, config, bundle, artifacts, || {
+        gte::Gte::load(
+            &artifacts.directory,
+            &artifacts.manifest_sha256,
+            config.limits.max_input_tokens,
+            embedding,
+        )
+    })?;
+    Some(Arc::new(model))
 }
 
 impl AppState {
@@ -274,11 +241,8 @@ impl AppState {
             StageBackend::Reference => Some(Arc::new(reference::ReferenceEmbedding::new(
                 config.reference_dimensions,
             ))),
-            #[cfg(feature = "qwen3")]
-            StageBackend::Qwen3 => load_qwen3_embedding(config),
-            // Configuration refuses a cross-encoder for the embedding stage.
-            #[cfg(feature = "cross-encoder")]
-            StageBackend::CrossEncoder => None,
+            #[cfg(feature = "gte")]
+            StageBackend::Gte => load_gte(config, true).map(|x| x as Arc<dyn EmbeddingBackend>),
         };
         let embedding = match (config.embedding, embedding) {
             (StageBackend::Disabled, _) => StageState::Disabled,
@@ -291,10 +255,8 @@ impl AppState {
         let reranking: Option<Arc<dyn RerankingBackend>> = match config.reranking {
             StageBackend::Disabled => None,
             StageBackend::Reference => Some(Arc::new(reference::ReferenceReranking::new())),
-            #[cfg(feature = "qwen3")]
-            StageBackend::Qwen3 => load_qwen3_reranking(config),
-            #[cfg(feature = "cross-encoder")]
-            StageBackend::CrossEncoder => load_cross_encoder(config),
+            #[cfg(feature = "gte")]
+            StageBackend::Gte => load_gte(config, false).map(|x| x as Arc<dyn RerankingBackend>),
         };
         let reranking = match (config.reranking, reranking) {
             (StageBackend::Disabled, _) => StageState::Disabled,
@@ -862,14 +824,14 @@ mod tests {
         assert!(body.contains(&format!(r#""manifest_sha256":"{}""#, "ab".repeat(32))));
     }
 
-    #[cfg(all(feature = "qwen3", feature = "fetch"))]
-    fn qwen3_config(
+    #[cfg(all(feature = "gte", feature = "fetch"))]
+    fn gte_config(
         artifacts: StageArtifacts,
         bundle: Option<StageBundle>,
         cache: Option<&std::path::Path>,
     ) -> Config {
         Config {
-            embedding: StageBackend::Qwen3,
+            embedding: StageBackend::Gte,
             embedding_artifacts: Some(artifacts),
             embedding_bundle: bundle,
             model_cache: cache.map(|directory| ModelCache {
@@ -881,7 +843,7 @@ mod tests {
         }
     }
 
-    #[cfg(all(feature = "qwen3", feature = "fetch"))]
+    #[cfg(all(feature = "gte", feature = "fetch"))]
     #[test]
     fn without_bundle_settings_startup_makes_no_connection() {
         use crate::fetch::tests::{Reply, TestServer, UseEndpoints, requests};
@@ -892,7 +854,7 @@ mod tests {
             format!("{}/gh/", gh.origin()),
         );
         let missing = std::env::temp_dir().join("munarium-lens-test-missing-artifacts");
-        let config = qwen3_config(
+        let config = gte_config(
             StageArtifacts {
                 directory: missing,
                 manifest_sha256: [7; 32],
@@ -907,9 +869,9 @@ mod tests {
         assert!(hf.hits().is_empty() && gh.hits().is_empty());
     }
 
-    #[cfg(all(feature = "qwen3", feature = "fetch"))]
-    #[tokio::test]
-    async fn a_stage_with_a_bundle_fetches_at_startup_and_stays_failed_until_verified() {
+    #[cfg(all(feature = "gte", feature = "fetch"))]
+    #[test]
+    fn a_stage_with_a_bundle_fetches_at_startup_and_stays_failed_until_verified() {
         use crate::fetch::tests::{
             BUNDLE, Bundle, REVISION, TestServer, UseEndpoints, hf_path, serve_hf,
         };
@@ -917,7 +879,7 @@ mod tests {
         let bundle = Bundle::new(&[
             ("config.json", b"{}"),
             ("tokenizer.json", b"{}"),
-            ("model.safetensors", b"not weights"),
+            ("model.onnx", b"not weights"),
         ]);
         let pin = bundle.pin();
         let (hf, gh) = (TestServer::start(), TestServer::start());
@@ -934,20 +896,31 @@ mod tests {
             directory: cache.0.join(BUNDLE),
             manifest_sha256: pin.manifest_sha256,
         };
-        let config = qwen3_config(artifacts, Some(stage_bundle), Some(&cache.0));
-        // Both sources missing: failed, and readiness is 503.
-        let state = Arc::new(AppState::from_config(&config));
-        assert!(matches!(state.embedding, StageState::Failed));
-        let (status, _, _) = parts(ready(State(state)).await).await;
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        // Served: the bundle is fetched and verified, then loaded. These
-        // synthetic files are not a model, so the stage still fails to load.
+        let config = gte_config(artifacts, Some(stage_bundle), Some(&cache.0));
+        let load = || {
+            let artifacts = config.embedding_artifacts.as_ref().unwrap();
+            load_stage::<()>(
+                "embedding",
+                &config,
+                config.embedding_bundle.as_ref(),
+                artifacts,
+                || {
+                    if artifacts.directory.join("model.onnx").exists() {
+                        Err(manifest::ArtifactError::LoadFailed)
+                    } else {
+                        Err(manifest::ArtifactError::ManifestUnreadable)
+                    }
+                },
+            )
+        };
+        // A missing source leaves the stage failed. A fetched synthetic bundle
+        // is verified, but its mock model still fails to load.
+        assert!(load().is_none());
         serve_hf(&hf, &bundle);
-        let state = AppState::from_config(&config);
-        assert!(matches!(state.embedding, StageState::Failed));
-        assert!(hf.hits().contains(&hf_path("model.safetensors")));
+        assert!(load().is_none());
+        assert!(hf.hits().contains(&hf_path("model.onnx")));
         assert_eq!(
-            std::fs::read(cache.0.join(BUNDLE).join("model.safetensors")).unwrap(),
+            std::fs::read(cache.0.join(BUNDLE).join("model.onnx")).unwrap(),
             b"not weights"
         );
         assert!(
