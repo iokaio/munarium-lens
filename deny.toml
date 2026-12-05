@@ -47,7 +47,25 @@ allow = ["CDLA-Permissive-2.0"]
 # including unmaintained and unsound notices, fails the check. An exception
 # needs a reasoned entry in `ignore` with its revisit condition.
 yanked = "deny"
-ignore = []
+ignore = [
+    # paste is unmaintained (RUSTSEC-2024-0436). The maintainer approved this
+    # exception on 20 November 2026 for the Candle graph; it was carried to the
+    # tokenizers graph on 5 December 2026 under the maintainer's delegated
+    # release decision.
+    #
+    # Where: a compile-time proc-macro reached only through tokenizers 0.23.2,
+    # the latest stable release (`cargo tree -i paste`). It is not linked into
+    # the binary.
+    #
+    # Why accepted: an UNMAINTAINED-crate notice, not a vulnerability; it runs
+    # only inside the compiler at build time.
+    #
+    # Re-evaluate when: any vulnerability advisory lands against paste
+    # (blocking), or a stable tokenizers release drops it (the 1.0 release
+    # candidates already do; take the stable release). Lens must not use
+    # paste directly.
+    "RUSTSEC-2024-0436",
+]
 
 [bans]
 multiple-versions = "warn"
