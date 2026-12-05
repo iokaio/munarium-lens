@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Download a pinned model bundle from the two fixed Munarium locations.
+//! Download a pinned model bundle from its fixed sources.
 //!
 //! Present only with the `fetch` cargo feature. A bundle is pinned by its
 //! name, a Hugging Face repository commit and the SHA-256 of its
@@ -13,7 +13,8 @@
 //!
 //! The two locations are compile-time constants and are tried in a fixed
 //! order: Hugging Face, then the GitHub Releases backup only if Hugging Face
-//! fails. Neither the base URLs nor the order are configurable, and no other
+//! fails. The gte pins use their upstream Hugging Face repository only.
+//! Neither the base URLs nor the order are configurable, and no other
 //! host is fetched from: redirects are followed only over HTTPS to the hosts
 //! each location is known to redirect to. Only a `#[cfg(test)]` build can
 //! point the fetcher at a local test server.

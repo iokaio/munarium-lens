@@ -69,8 +69,8 @@ lists every refusal code and the order of checks.
 | `LENS_EMBEDDING_BUNDLE`, `LENS_RERANKING_BUNDLE` | unset | `fetch` builds: bundle fetched for a `gte` stage at startup. Replaces `LENS_*_ARTIFACTS`. |
 | `LENS_EMBEDDING_BUNDLE_REVISION`, `LENS_RERANKING_BUNDLE_REVISION` | unset | Pinned Hugging Face commit of that bundle, 40 lowercase hex characters. |
 | `LENS_MODEL_CACHE_DIR` | unset | Writable directory that fetched bundles go into, outside any Lens checkout. Required with a bundle. |
-| `LENS_MODEL_FETCH_TIMEOUT_SECS` | `3600` | Total time allowed to download one file, 1–86400. Only with a bundle. |
-| `LENS_REFERENCE_DIMENSIONS` | `1024` | Reference embedding dimension, 1–4096. Part of the served name. |
+| `LENS_MODEL_FETCH_TIMEOUT_SECS` | `3600` | Total time allowed to download one file, 1â€“86400. Only with a bundle. |
+| `LENS_REFERENCE_DIMENSIONS` | `1024` | Reference embedding dimension, 1â€“4096. Part of the served name. |
 | `LENS_MAX_BODY_BYTES` | `262144` | Largest request body. |
 | `LENS_MAX_ITEMS` | `64` | Most embedding inputs or rerank documents per request. |
 | `LENS_MAX_INPUT_TOKENS` | `512` | Most tokens per input or per query and document pair. |
@@ -109,10 +109,10 @@ No instructions are added; Server must send plain query and passage text.
 The embedder uses CLS pooling followed by L2 normalization. The reranker
 returns its raw logit, with higher scores indicating relevance.
 
-CPU uses INT8 and CUDA is intended to use FP16. The INT8 manifest SHA-256 values are
-`d38cf053382984c960f6a84f682aa459874bb0c16b6b2ee07b29e5f35b4bcfec`
+CPU uses INT8 and CUDA uses FP16. With `LENS_*_ARTIFACTS`, mount the precision and manifest digest matching the resolved device: INT8 for CPU or FP16 for CUDA. An auto-selected GPU requires FP16 artifacts; a mismatch leaves the stage unready. These variables accept one directory per stage, not both precisions. The INT8 manifest SHA-256 values are
+`b41f0bd7c062df1f090e22bc061c5dbc69b4e456bbcb79e9a2fb4c84e94175bf`
 for `gte-modernbert-base-int8` and
-`bf99621dd98dfe9295b3d630c7dbe9b1905e4d23b93ed367e9c391a071f02174`
+`8665c2bdfcfeb500953dc12592b7edc913b574a891994d14c2d2d0f4cd1c1cde`
 for `gte-reranker-modernbert-base-int8`.
 
 Known limitation: on five synthetic inputs INT8 embedding cosine agreement
@@ -121,10 +121,9 @@ pilot INT8 nDCG@10 was 0.90465 docs / 0.91796 code, versus FP32 0.90528 /
 0.93516. See the [evaluation](../design/reranker-eval.md).
 
 Both configs permit 8,192 positions. `LENS_MAX_INPUT_TOKENS` defaults to 512,
-and a value above the model's limit prevents loading. Embedding input over
-that limit is refused. Rerank pairs are truncated at the configured limit
-(including special tokens), dropping the right tail of the longer side first;
-admission and usage count the resulting tokens. Batches retain the existing
+and values below 3 or above the model's limit prevent loading. Embedding inputs
+and rerank pairs over the configured limit, including special tokens, are refused
+with `input_too_long`; neither is truncated. Batches retain the existing
 item, body and total-token limits.
 
 ## Fetching and offline use
@@ -136,13 +135,13 @@ command fetches the explicitly named precision. Example:
 cargo build --locked --release --features fetch
 munarium-lens fetch --bundle gte-reranker-modernbert-base-int8 \
   --revision f7481e6055501a30fb19d090657df9ec1f79ab2c \
-  --manifest-sha256 bf99621dd98dfe9295b3d630c7dbe9b1905e4d23b93ed367e9c391a071f02174 \
+  --manifest-sha256 8665c2bdfcfeb500953dc12592b7edc913b574a891994d14c2d2d0f4cd1c1cde \
   --cache-dir /srv/lens-cache
 ```
 
 For the embedder use `gte-modernbert-base-int8`, revision
 `e7f32e3c00f91d699e8c43b53106206bcc72bb22`, and digest
-`d38cf053382984c960f6a84f682aa459874bb0c16b6b2ee07b29e5f35b4bcfec`.
+`b41f0bd7c062df1f090e22bc061c5dbc69b4e456bbcb79e9a2fb4c84e94175bf`.
 A `fetch` build can instead set the corresponding `LENS_*_BUNDLE`,
 `LENS_*_BUNDLE_REVISION`, manifest digest and `LENS_MODEL_CACHE_DIR` for
 startup fetching. With no bundle setting no outbound request occurs. The
@@ -187,3 +186,6 @@ The Dockerfile's default image includes `gte`; `--build-arg LENS_FEATURES=fetch`
 adds the fetcher. No image contains weights. The default listener and stages
 remain disabled as described above; use the [service bearer](../ops/serving.md#service-authentication)
 when exposing the service beyond loopback.
+
+Before building an image, place the verified NuGet package in the build context:
+run `python scripts/onnxruntime_package.py --kind cpu --platform linux-x64 --output /tmp/lens-ort --verify-signature --save-package ort-package.nupkg` for the CPU image. For the CUDA image, use `--kind cuda` with the same platform and output options. The Dockerfile verifies the package digest again before extraction. Remove the local package after the build.

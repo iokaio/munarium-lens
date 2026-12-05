@@ -20,8 +20,8 @@ verified bundles. See the [local guide](../guides/local-development.md) and
 
 | Stage | Publisher and pinned revision | Served name | Manifest SHA-256 |
 |---|---|---|---|
-| Embedding | gte-modernbert-base @ e7f32e3 | `gte-modernbert-base-int8` | `d38cf053382984c960f6a84f682aa459874bb0c16b6b2ee07b29e5f35b4bcfec` |
-| Reranking | gte-reranker-modernbert-base @ f7481e6 | `gte-reranker-modernbert-base-int8` | `bf99621dd98dfe9295b3d630c7dbe9b1905e4d23b93ed367e9c391a071f02174` |
+| Embedding | gte-modernbert-base @ e7f32e3 | `gte-modernbert-base-int8` | `b41f0bd7c062df1f090e22bc061c5dbc69b4e456bbcb79e9a2fb4c84e94175bf` |
+| Reranking | gte-reranker-modernbert-base @ f7481e6 | `gte-reranker-modernbert-base-int8` | `8665c2bdfcfeb500953dc12592b7edc913b574a891994d14c2d2d0f4cd1c1cde` |
 | Embedding | [gte-modernbert-base @ e7f32e3](https://huggingface.co/Alibaba-NLP/gte-modernbert-base/tree/e7f32e3c00f91d699e8c43b53106206bcc72bb22) | `gte-modernbert-base-f16` | `fdb767e69de6b68aa43cc34d130432e7bca0120b19b16bcc64ec16c88470c5c9` |
 | Reranking | [gte-reranker-modernbert-base @ f7481e6](https://huggingface.co/Alibaba-NLP/gte-reranker-modernbert-base/tree/f7481e6055501a30fb19d090657df9ec1f79ab2c) | `gte-reranker-modernbert-base-f16` | `b99837360a1857814bb5814983cd1d8e22452707a3be50fad6d8a75d67387229` |
 

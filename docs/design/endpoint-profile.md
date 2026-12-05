@@ -117,7 +117,7 @@ failure wins:
 | 5 | 503 `inference_unavailable` | Stage disabled, failed its startup probe, or the backend reported unavailability during work. |
 | 6 | 404 `model_not_found` | `model` is not the stage's exact served name. |
 | 7 | 413 `too_many_items` | More items than `max_items`. Checked before tokenization. |
-| 8 | 413 `input_too_long` | One input, or one query and document pair, above `max_input_tokens`. The whole request is refused when the backend count exceeds the limit. The gte reranker truncates pairs to that limit before counting. |
+| 8 | 413 `input_too_long` | One input, or one query and document pair, above `max_input_tokens`. The whole request is refused when the backend count exceeds the limit. |
 | 9 | 413 `batch_too_large` | Total tokens above `max_batch_tokens`. |
 | 10 | 503 `overloaded` with `Retry-After: 1` | No execution slot and the bounded queue is full, or the queue wait exceeded its timeout. Refused before dispatch. |
 | 11 | 500 `inference_failed` | The backend panicked or returned a wrong count, wrong dimension or a non-finite value. No partial result is sent. |
@@ -140,6 +140,6 @@ reproduce exact vectors and scores for golden fixtures. It is not a retrieval
 model. Its served names include the dimension, for example
 `lens-reference/embedding-v1-1024d` (`LENS_REFERENCE_DIMENSIONS`).
 
-The gte ONNX reranker truncates ModernBERT pairs to `LENS_MAX_INPUT_TOKENS` (512 by default), dropping the right tail of the longer side first. The model config permits up to 8,192 positions. Server sends a plain query with no rerank instruction. CPU INT8 serving has passed local real-weight smoke tests; CUDA qualification is pending.
+The gte ONNX embedder and reranker refuse inputs or pairs exceeding `LENS_MAX_INPUT_TOKENS` (512 by default), including special tokens; neither silently truncates. The model config permits up to 8,192 positions. Server sends a plain query with no rerank instruction. CPU INT8 serving has passed local real-weight smoke tests; CUDA qualification is pending.
 
 The gte embedding stage outputs 768-dimensional L2-normalized CLS vectors. Server sends embedding queries and passages without instructions. The gte reranker returns a raw logit; higher scores are more relevant.
