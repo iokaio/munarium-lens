@@ -180,7 +180,8 @@ checks every listed file before loading. The ignored real-weight test uses
 `gte-reranker` subdirectories with the INT8 manifests and files. Place the
 verified native library beside the test executable as well. The test requires
 embedding cosine above 0.95 versus FP32 and reranker logit agreement within
-0.02 of the recorded INT8 reference.
+0.02 of the architecture-specific INT8 reference. The arm64 reference was
+recorded under emulation; native arm64 qualification is still required.
 
 The Dockerfile's default image includes `gte`; `--build-arg LENS_FEATURES=fetch`
 adds the fetcher. No image contains weights. The default listener and stages

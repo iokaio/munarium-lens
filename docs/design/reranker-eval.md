@@ -241,6 +241,11 @@ With padding disabled, the quick-sort reference pair returned an INT8 logit
 of 2.20288 in ONNX Runtime 1.32.0 and in the Lens CPU smoke test using the
 pinned 1.31.0 native library. The ignored real-weight test uses an absolute
 logit tolerance of 0.02 and requires INT8/FP32 embedding cosine above 0.95.
+On emulated Linux arm64, Lens and an independent ONNX Runtime 1.31.0 Python
+run both returned 2.43968 for that pair; the ARM INT8 embedding's cosine with
+the FP32 reference was 0.99639. The quantized score differs across CPU
+architectures, so the ignored test records separate x86_64 and ARM references.
+Native arm64 inference and retrieval quality remain unqualified.
 
 After CLS pooling and normalization, INT8 versus FP32 cosine agreement on the
 five inputs was 0.95949, 0.95860, 0.97024, 0.96721 and 0.98377. The inputs,

@@ -418,6 +418,14 @@ mod tests {
                 &["Introduction of quick sort".into()],
             )
             .unwrap()[0];
-        assert!((score - 2.2028797).abs() < 0.02, "{score}");
+        // The pinned INT8 graph uses architecture-specific quantized kernels.
+        // These references were recorded independently with ONNX Runtime
+        // 1.31.0 on x86_64 and emulated Linux aarch64, respectively.
+        let expected_score = if cfg!(target_arch = "aarch64") {
+            2.4396787
+        } else {
+            2.2028797
+        };
+        assert!((score - expected_score).abs() < 0.02, "{score}");
     }
 }
