@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Mirror Lens release to Docker Hub
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Existing release version without v
+        required: true
+        type: string
+      publish:
+        description: Mirror the certified images
+        required: true
+        type: boolean
+        default: false
+
+permissions: {}
+concurrency:
+  group: lens-release-${{ github.repository }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Validate dispatch
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main || { echo 'Mirror dispatch must use main.' >&2; exit 1; }
+          python3 -c 'import re,os; v=os.environ["VERSION"]; assert re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)",v) and v != "0.0.0"'
+
+  mirror:
+    if: inputs.publish
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: write
+      packages: read
+      id-token: write
+    outputs:
+      cpu: ${{ steps.evidence.outputs.cpu }}
+      cuda: ${{ steps.evidence.outputs.cuda }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
+        with:
+          cosign-release: v2.6.0
+      - name: Prepare registry authentication and pinned crane
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io -u "$DOCKERHUB_USERNAME" --password-stdin
+          bash scripts/install_release_crane.sh
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - id: evidence
+        name: Match the release evidence to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: python3 scripts/release_mirror_evidence.py --version "$VERSION"
+      - name: Verify, copy and sign both images
+        env:
+          VERSION: ${{ inputs.version }}
+          REVISION: ${{ steps.evidence.outputs.revision }}
+          DIGEST: ${{ steps.evidence.outputs.cpu }}
+          CUDA_DIGEST: ${{ steps.evidence.outputs.cuda }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release_dockerhub.py --identity mirror --version "$VERSION" --revision "$REVISION" --digest "$DIGEST"
+          python3 scripts/release_dockerhub.py --identity mirror --version "$VERSION" --revision "$REVISION" --digest "$CUDA_DIGEST" --variant cuda
+
+  verify-pulled:
+    if: inputs.publish
+    needs: [mirror]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
+        with:
+          cosign-release: v2.6.0
+      - name: Verify and pull both images anonymously
+        env:
+          CPU: ${{ needs.mirror.outputs.cpu }}
+          CUDA: ${{ needs.mirror.outputs.cuda }}
+        run: |
+          set -euo pipefail
+          for digest in "$CPU" "$CUDA"; do
+            image="docker.io/iokaio/munarium-lens@$digest"
+            cosign verify --certificate-identity 'https://github.com/iokaio/munarium-lens/.github/workflows/release-mirror-dockerhub.yml@refs/heads/main' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' "$image"
+            docker pull "$image"
+          done

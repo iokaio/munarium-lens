@@ -80,6 +80,17 @@ class ReleaseWorkflowLintTest < Minitest::Test
     refute_empty check(doc)
   end
 
+  def test_dockerhub_secret_is_release_guarded_in_both_workflows
+    %w[release.yml release-mirror-dockerhub.yml].each do |name|
+      doc = workflow
+      doc['jobs']['unsafe'] = { 'steps' => [{ 'env' => { 'TOKEN' => '${{ secrets.DOCKERHUB_TOKEN }}' } }] }
+      refute_empty ReleaseWorkflowLint.check(doc, ".github/workflows/#{name}")
+      doc['jobs']['unsafe']['if'] = 'inputs.publish'
+      doc['jobs']['unsafe']['environment'] = 'release'
+      assert_empty ReleaseWorkflowLint.check(doc, ".github/workflows/#{name}")
+    end
+  end
+
   def test_privileged_job_needs_release_environment
     doc = workflow
     doc['jobs']['publish']['environment'] = 'other'
@@ -117,7 +128,7 @@ class ReleaseWorkflowLintTest < Minitest::Test
   end
 
   def test_rejects_untrusted_expressions_in_run_and_with
-    ['inputs.version', "inputs['version']", 'github.event.issue.title', "github['event']", 'toJSON(github)'].each do |expression|
+    ['inputs.version', "inputs['version']", 'github.event.issue.title', "github['event']", 'toJSON(github)', 'secrets.DOCKERHUB_TOKEN', 'vars.DOCKERHUB_USERNAME'].each do |expression|
       %w[run with].each do |field|
         doc = workflow
         value = "value ${{ #{expression} }}"
