@@ -35,6 +35,12 @@ class MirrorEvidenceTests(unittest.TestCase):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 mirror.parse_evidence(invalid)
 
+    def test_accepts_inventory_and_rejects_malformed_inventory(self):
+        extended = self.data + ('model-file=models/model/onnx/model.onnx sha256=' + 'd' * 64 + '\n' + 'sbom-sha256=' + 'e' * 64 + '\n').encode()
+        self.assertEqual(mirror.parse_evidence(extended), (self.rev, self.cpu, self.cuda))
+        with self.assertRaises(ValueError):
+            mirror.parse_evidence(extended + b'unknown=value\n')
+
     def test_requires_one_release_and_one_digest_asset(self):
         with self.assertRaises(ValueError):
             mirror.select_release(self.pages + self.pages, '1.5.1')
