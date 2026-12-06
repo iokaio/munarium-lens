@@ -15,6 +15,21 @@ class ReleaseWorkflowLintTest < Minitest::Test
     ReleaseWorkflowLint.check(doc, '.github/workflows/release.yml')
   end
 
+  def test_rejects_old_distribution_paths
+    ['gh release create v1', 'ghcr.io/example/image',
+     'upload munarium-lens-linux-amd64.tar.gz'].each do |command|
+      doc = workflow
+      doc['jobs']['publish']['steps'] << { 'run' => command }
+      refute_empty check(doc), command
+    end
+  end
+
+  def test_rejects_packages_permission
+    doc = workflow
+    doc['jobs']['publish']['permissions']['packages'] = 'read'
+    refute_empty check(doc)
+  end
+
   def test_accepts_publish_guard_and_pin
     assert_empty check(workflow)
   end
@@ -97,11 +112,11 @@ class ReleaseWorkflowLintTest < Minitest::Test
     refute_empty check(doc)
   end
 
-  def test_plan_allows_read_only_packages_without_publish_environment
+  def test_plan_rejects_packages_even_when_read_only
     doc = workflow
     doc['jobs']['plan'] = { 'permissions' => { 'contents' => 'read', 'packages' => 'read' },
                             'steps' => [{ 'env' => { 'GH_TOKEN' => '${{ github.token }}' } }] }
-    assert_empty check(doc)
+    refute_empty check(doc)
   end
 
   def test_release_plan_requires_step_scoped_github_token
@@ -119,19 +134,16 @@ class ReleaseWorkflowLintTest < Minitest::Test
   def test_reconciled_workflow_uses_read_only_plan_and_anonymous_pull_checks
     doc = YAML.safe_load_file('.github/workflows/release.yml', aliases: false)
     plan = doc['jobs']['plan']
-    assert_equal 'read', plan['permissions']['packages']
+    refute plan['permissions'].key?('packages')
     assert_equal 'read', plan['permissions']['checks']
     source_step = plan['steps'].find { |step| step['run'] == 'python3 scripts/release_plan.py' }
     assert_equal '${{ github.token }}', source_step['env']['GITHUB_TOKEN']
-    package_step = plan['steps'].find { |step| step['name'] == 'Check release tags through GitHub Packages' }
-    assert_equal '${{ github.token }}', package_step['env']['GH_TOKEN']
+    assert plan['steps'].any? { |step| step['name'] == 'Check Docker Hub tag availability' }
     refute_match(/docker\s+login/, ReleaseWorkflowLint.strings(plan).join(' '))
-    %w[verify-pulled verify-pulled-cuda].each do |name|
-      job = doc['jobs'][name]
-      assert_includes job['if'], "needs.publish.outputs.public == 'true'"
-      combined = ReleaseWorkflowLint.strings(job).join(' ')
-      refute_match(/docker\s+login|GH_TOKEN|github\.token|secrets\./i, combined)
-    end
+    job = doc['jobs']['verify-pulled']
+    combined = ReleaseWorkflowLint.strings(job).join(' ')
+    refute_match(/docker\s+login|GH_TOKEN|github\.token|secrets\./i, combined)
+    assert_match(/verify-attestation/, combined)
   end
 
   def test_guard_can_be_conjoined_but_not_bypassed

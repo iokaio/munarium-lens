@@ -30,34 +30,28 @@ class DockerHubTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'latest does not match'):
             hub.check(Registry({'latest': self.digest}), self.version, self.revision, self.digest, 'cpu')
 
-    def test_stages_by_digest_and_signs_before_any_image_tag(self):
-        registry = Registry()
+    def test_stage_signs_and_attests_before_tag_promotion(self):
         calls = []
         def execute(command, **_kwargs):
             calls.append(command)
-            if command[:2] == ['crane', 'copy'] and ':' in command[-1] and '@' not in command[-1]:
-                registry.values[command[-1].rsplit(':', 1)[1]] = self.digest
             return SimpleNamespace(stdout=self.digest + '\n')
-        hub.promote(registry, self.version, self.revision, self.digest, 'cpu', hub.IDENTITY, execute)
-        self.assertEqual(calls[0][:2], ['cosign', 'verify'])
-        self.assertEqual(calls[1][-1], hub.DESTINATION + '@' + self.digest)
-        first_tag = next(i for i, c in enumerate(calls) if c[:2] == ['crane', 'copy'] and '@' not in c[-1])
-        self.assertTrue(calls[first_tag][-1].endswith(':sha-' + self.revision))
-        self.assertTrue(any(c[:2] == ['cosign', 'sign'] for c in calls[:first_tag]))
-        version_tag = next(i for i, c in enumerate(calls) if c[:2] == ['crane', 'copy'] and c[-1].endswith(':1.5.1'))
-        self.assertTrue(any(c[:2] == ['cosign', 'verify'] for c in calls[first_tag + 1:version_tag]))
+        hub.stage(Registry(), self.version, self.revision, self.digest, 'cpu', 'image', execute)
+        self.assertEqual(calls[0][0], 'skopeo')
+        self.assertTrue(calls[0][-1].endswith('@' + self.digest))
+        self.assertEqual(sum(c[:2] == ['cosign', 'attest'] for c in calls), 2)
+        self.assertEqual(sum(c[:2] == ['cosign', 'verify-attestation'] for c in calls), 2)
+        self.assertFalse(any(c[:2] == ['crane', 'copy'] for c in calls))
 
-    def test_retry_accepts_only_matching_immutable_tags(self):
-        values = {'1.5.1': self.digest, 'sha-' + self.revision: self.digest}
-        registry = Registry(values)
+    def test_promotion_and_retry_only_move_expected_tags(self):
+        registry = Registry({'1.5.1': self.digest, 'sha-' + self.revision: self.digest})
         calls = []
         def execute(command, **_kwargs):
             calls.append(command)
-            if command[:2] == ['crane', 'copy'] and '@' not in command[-1]:
+            if command[:2] == ['crane', 'copy']:
                 registry.values[command[-1].rsplit(':', 1)[1]] = self.digest
             return SimpleNamespace(stdout=self.digest + '\n')
-        hub.promote(registry, self.version, self.revision, self.digest, 'cpu', hub.IDENTITY, execute)
-        copied = [c[-1] for c in calls if c[:2] == ['crane', 'copy'] and '@' not in c[-1]]
+        hub.promote(registry, self.version, self.revision, self.digest, 'cpu', execute)
+        copied = [c[-1] for c in calls if c[:2] == ['crane', 'copy']]
         self.assertEqual(copied, [hub.DESTINATION + ':1.5', hub.DESTINATION + ':latest'])
 
     def test_failed_signature_never_publishes_image_tags(self):
@@ -68,36 +62,17 @@ class DockerHubTests(unittest.TestCase):
                 raise RuntimeError('signature failed')
             return SimpleNamespace(stdout=self.digest + '\n')
         with self.assertRaisesRegex(RuntimeError, 'signature failed'):
-            hub.promote(Registry(), self.version, self.revision, self.digest, 'cuda', hub.MIRROR_IDENTITY, execute)
-        self.assertFalse(any(c[:2] == ['crane', 'copy'] and '@' not in c[-1] for c in calls))
+            hub.stage(Registry(), self.version, self.revision, self.digest, 'cuda', 'image', execute)
+        self.assertFalse(any(c[:2] == ['crane', 'copy'] for c in calls))
 
-    def test_untrusted_source_is_not_copied(self):
+    def test_digest_drift_stops_before_signing(self):
         calls = []
         def execute(command, **_kwargs):
-            calls.append(command)
-            raise RuntimeError('untrusted source')
-        with self.assertRaisesRegex(RuntimeError, 'untrusted source'):
-            hub.promote(Registry(), self.version, self.revision, self.digest, 'cpu', hub.IDENTITY, execute)
-        self.assertEqual([c[:2] for c in calls], [['cosign', 'verify']])
-
-    def test_cuda_tags_are_independent_and_digest_drift_stops_promotion(self):
-        registry = Registry({'1.6.0': self.digest})
-        calls = []
-        def execute(command, **_kwargs):
-            calls.append(command)
-            if command[:2] == ['crane', 'copy'] and '@' not in command[-1]:
-                registry.values[command[-1].rsplit(':', 1)[1]] = self.digest
-            return SimpleNamespace(stdout=self.digest + '\n')
-        hub.promote(registry, self.version, self.revision, self.digest, 'cuda', hub.MIRROR_IDENTITY, execute)
-        tags = [c[-1].rsplit(':', 1)[1] for c in calls if c[:2] == ['crane', 'copy'] and '@' not in c[-1]]
-        self.assertEqual(tags, ['sha-' + self.revision + '-cuda', '1.5.1-cuda', '1.5-cuda', 'latest-cuda'])
-        calls.clear()
-        def changed(command, **_kwargs):
             calls.append(command)
             return SimpleNamespace(stdout='sha256:' + 'd' * 64 + '\n')
-        with self.assertRaisesRegex(ValueError, 'copied image digest'):
-            hub.promote(Registry(), self.version, self.revision, self.digest, 'cpu', hub.IDENTITY, changed)
-        self.assertFalse(any(c[:2] == ['crane', 'copy'] and '@' not in c[-1] for c in calls))
+        with self.assertRaisesRegex(ValueError, 'staged image digest'):
+            hub.stage(Registry(), self.version, self.revision, self.digest, 'cpu', 'image', execute)
+        self.assertFalse(any(c[:2] == ['cosign', 'sign'] for c in calls))
 
     def test_public_listing_and_registry_digest_use_fixed_hosts(self):
         requests = []

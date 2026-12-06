@@ -37,6 +37,18 @@ module ReleaseWorkflowLint
         errors << "#{name}: release workflow must only use workflow_dispatch"
       end
     end
+    if release
+      values = strings(document)
+      if values.any? { |value| value.match?(%r{ghcr|github packages}i) }
+        errors << "#{name}: forbidden GHCR reference"
+      end
+      if values.any? { |value| value.match?(%r{gh\s+release\s+(?:create|upload)|release_github\.py|(?:softprops|ncipollo|actions)/[^\s]*release}i) }
+        errors << "#{name}: forbidden GitHub release publishing"
+      end
+      if values.any? { |value| value.match?(%r{munarium-lens-(?:linux|windows)[^\s]*\.(?:tar\.gz|zip)|release_zip\.py}i) }
+        errors << "#{name}: forbidden binary archive publishing"
+      end
+    end
     jobs = document['jobs']
     return errors + ["#{name}: missing jobs"] unless jobs.is_a?(Hash)
 
@@ -46,6 +58,9 @@ module ReleaseWorkflowLint
         next
       end
       permissions = job['permissions']
+      if release && permissions.is_a?(Hash) && permissions.key?('packages')
+        errors << "#{name}: #{job_name} must not request packages permissions"
+      end
       writes = permissions == 'write-all' || (permissions.is_a?(Hash) && permissions.values.include?('write'))
       secret = strings(job).any? do |value|
         value.scan(SECRET).any? do |dot, bracket|

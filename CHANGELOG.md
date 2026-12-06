@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Distribute releases only as signed Docker Hub images, with SBOM and release evidence attestations. Versions 1.5.1 and 1.5.2 were also published to GHCR privately and as draft GitHub releases; the drafts have been removed.
+
 ## 1.5.2 — 2026-12-05
 
 - Include verified INT8 models in CPU images and archives, and INT8 and FP16
