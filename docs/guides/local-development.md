@@ -99,6 +99,8 @@ Source builds can configure stages and verified directories explicitly. The earl
 `gte-reranker-modernbert-base-f16`; their SHA-256 values and full upstream
 revisions are in the [runtime page](../design/model-runtime.md#model-pair-candidates).
 No instructions are added; Server must send plain query and passage text.
+Server 1.5.1 can use the gte reranker; semantic embeddings require Server
+1.5.2 or later. See the [Server binding](../../README.md#using-lens-with-munarium-server).
 The embedder uses CLS pooling followed by L2 normalization. The reranker
 returns its raw logit, with higher scores indicating relevance.
 
