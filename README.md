@@ -36,7 +36,7 @@ evaluation token; it does not create a semantic index.
 docker network create lens-evaluation
 docker run -d --rm --name lens --network lens-evaluation \
   -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 \
-  iokaio/munarium-lens:1.5.2
+  docker.io/iokaio/munarium-lens:1.5.2
 docker run --rm --name munarium-evaluation --network lens-evaluation \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:50051:50051 \
   -e MUNARIUM_STORE=memory -e MUNARIUM_AUTH_MODE=static \

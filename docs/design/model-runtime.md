@@ -29,8 +29,7 @@ verified models and enable both stages; Lens makes no runtime downloads. See the
 Both model cards declare Apache-2.0; their repositories have no LICENSE file.
 The maintainer accepted shipping while training-data provenance review remains
 pending. The manifests list exactly the files loaded, including the selected ONNX
-weights; release images and archives contain the weights, while the source
-repository does not.
+weights; the repository and image contain no weights.
 
 ## What LENS-2 and LENS-3 measure
 
