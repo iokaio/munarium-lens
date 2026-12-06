@@ -1,0 +1,132 @@
+# Using the Docker image in another project
+
+Sources: `Dockerfile`, `Dockerfile.cuda`, `src/config.rs`, `src/lib.rs`,
+[DOCKERHUB.md](../../DOCKERHUB.md), [serving guide](../operations/serving.md),
+and the public Docker Hub tag list read on 6 December 2026.
+
+## Images and tags
+
+Repository: `docker.io/iokaio/munarium-lens`. There is no GHCR or other public
+registry copy.
+
+| Tag | Variant | Platforms | Models inside |
+|---|---|---|---|
+| `1.5.2`, `1.5`, `latest` | CPU | linux/amd64, linux/arm64 | INT8 embedding and reranker |
+| `1.5.2-cuda`, `1.5-cuda`, `latest-cuda` | CUDA | linux/amd64 | FP16 and INT8 embedding and reranker |
+| `1.5.1`, `1.5.1-cuda` | Earlier release | as above | None baked in |
+
+Pin `1.5.2` or its digest in generated code, not `latest`. To verify the
+signature, follow [Verify an image](../guides/release.md#verify-an-image).
+
+## What the image does by default
+
+- Entrypoint `/munarium-lens`, no arguments. Any argument is an error (`src/main.rs`).
+- Runs as user `65532:65532`. Exposes port `8787`.
+- Sets `LENS_EMBEDDING_BACKEND=gte` and `LENS_RERANKING_BACKEND=gte`, and loads the models baked in at `/models`.
+- Listens on `127.0.0.1:8787` **inside the container** unless `LENS_HOST` is set. A container that must accept traffic from other containers or a published port needs `LENS_HOST=0.0.0.0`.
+- With a non-loopback `LENS_HOST`, startup fails unless `LENS_SERVICE_BEARER_FILE` is set or `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1` is set.
+- Needs no volume and no outbound network access.
+- Logs to standard error, without request content.
+
+## Minimal compose example with authentication
+
+Create the bearer first: 32 random bytes as 64 lowercase hexadecimal
+characters. The file must be readable by user 65532 inside the container.
+
+```sh
+openssl rand -hex 32 > lens-bearer.txt
+```
+
+```yaml
+services:
+  lens:
+    image: docker.io/iokaio/munarium-lens:1.5.2
+    environment:
+      LENS_HOST: "0.0.0.0"
+      LENS_SERVICE_BEARER_FILE: /run/secrets/lens_bearer
+    secrets:
+      - lens_bearer
+    # Publish to the host's loopback only. Omit `ports` when only other
+    # services on the compose network call Lens at http://lens:8787.
+    ports:
+      - "127.0.0.1:8787:8787"
+
+secrets:
+  lens_bearer:
+    file: ./lens-bearer.txt
+```
+
+Callers send `Authorization: Bearer <the 64 characters>` to `/readyz`,
+`/v1/models`, `/v1/embeddings` and `/v1/rerank`. `/healthz` needs no bearer.
+
+For an isolated local experiment without a bearer, replace the two bearer
+settings with `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK: "1"`. Do not expose
+that configuration to an untrusted network.
+
+Lens speaks plain HTTP. When traffic leaves a private network, terminate TLS in
+front of it.
+
+## Health and readiness
+
+| Probe | Meaning | Use |
+|---|---|---|
+| `GET /healthz` | 204, no body: the process is up. Says nothing about models. | Liveness |
+| `GET /readyz` | 200 with stage details when every configured stage loaded and passed its probe; otherwise 503 `{"code":"backend_not_ready"}`. Needs the bearer when one is configured. | Readiness, before sending work |
+
+The CPU image is built `FROM scratch` and contains no shell, `curl` or `wget`,
+so a compose `healthcheck` that runs a command inside the container cannot
+work. Probe from the calling service or the orchestrator's HTTP probe instead,
+and have the caller retry until `/readyz` returns 200. Models load before
+readiness, so allow for startup time; no figure is published.
+
+Check a running service:
+
+```sh
+curl -i http://127.0.0.1:8787/healthz
+curl -s -H "Authorization: Bearer $(cat lens-bearer.txt)" http://127.0.0.1:8787/readyz
+curl -s -H "Authorization: Bearer $(cat lens-bearer.txt)" http://127.0.0.1:8787/v1/models
+```
+
+Read the served model names from `/v1/models` or `/readyz` and use them
+verbatim in requests. On the CPU image they are `gte-modernbert-base-int8` and
+`gte-reranker-modernbert-base-int8`.
+
+## CUDA image
+
+Use the `1.5.2-cuda` tag and give the container a GPU, for example
+`docker run --gpus all` or a compose device reservation. With the default
+`LENS_DEVICE=auto`, Lens uses CUDA and the FP16 models when the CUDA provider
+and a startup probe succeed, and otherwise CPU and INT8. The served model names
+then end in `-f16` instead of `-int8`, so read them from `/v1/models` rather
+than hard-coding them. `LENS_DEVICE=cuda` requires CUDA and leaves the stages
+unready when it is unavailable. Host requirements (CUDA 13, driver versions)
+are in the [local development guide](../guides/local-development.md#reference-backend).
+
+## Optional volumes: overriding the baked models
+
+To serve operator-supplied model directories, mount one read-only directory
+per stage and set its manifest digest:
+
+| Variable | Value |
+|---|---|
+| `LENS_EMBEDDING_ARTIFACTS`, `LENS_RERANKING_ARTIFACTS` | Path of the mounted directory, which contains `lens-manifest.json` and every file it lists |
+| `LENS_EMBEDDING_MANIFEST_SHA256`, `LENS_RERANKING_MANIFEST_SHA256` | Lowercase hex SHA-256 of that `lens-manifest.json` |
+
+The manifest must be one of the four pinned in `docs/design/gte-manifests/`
+and must match the resolved device: INT8 for CPU, FP16 for CUDA. A mismatch
+leaves the stage unready. Arbitrary models cannot be loaded this way.
+
+## Running only the test backend
+
+For tests of calling code that need deterministic output and no model load,
+override the backends. The reference backend is not a retrieval model.
+
+```sh
+docker run --rm -p 127.0.0.1:8787:8787 \
+  -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 \
+  -e LENS_EMBEDDING_BACKEND=reference -e LENS_RERANKING_BACKEND=reference \
+  docker.io/iokaio/munarium-lens:1.5.2
+```
+
+Its served names are `lens-reference/embedding-v1-1024d` (the dimension follows
+`LENS_REFERENCE_DIMENSIONS`) and `lens-reference/rerank-v1`.

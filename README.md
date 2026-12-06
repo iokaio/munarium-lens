@@ -43,6 +43,11 @@ of shipping before review. Verify image signatures as described in the
 
 ## Documentation
 
+The [documentation index](docs/README.md) lists every document by section, with
+reading paths for evaluators, operators, integrators, security reviewers and
+release reviewers. AI agents should start at the [AI-readable docs](docs/ai/README.md),
+also listed in [llms.txt](llms.txt).
+
 [Documentation index](docs/README.md) · [Design plan](docs/design/design-plan.md) · [Design index](docs/design/README.md) ·
 [Operations](docs/operations/README.md) · [Contributing](CONTRIBUTING.md) ·
 [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
