@@ -91,10 +91,16 @@ array of strings; `top_n` and `return_documents` are refused because the
 whole candidate set is always scored. Empty strings are allowed as items.
 Lens applies no instruction prefix: each string is the
 effective input. Server owns query, passage and rerank instructions and
-applies them as text before sending (maintainer decision of 20 November 2026,
+applies any configured instructions as text before sending (maintainer decision of 20 November 2026,
 recorded in the [decision register](decisions.md)). A backend may still wrap
 the effective input in its model's fixed template, which is part of the served
 identity and counted in `usage`.
+
+For Lens 1.5.2's gte models, omit all three instructions in the Server
+binding. Server 1.5.1 can use the reranker but cannot store the embedder's
+768-dimensional vectors; embeddings require Server 1.5.2 or later. The
+[compatibility and binding example](../../README.md#using-lens-with-munarium-server)
+lists the precision-specific names.
 
 **Success.** Embedding: `{"object":"list","model":<served>,"data":[{"object":"embedding","index":i,"embedding":[...]}...],"usage":{"prompt_tokens":n,"total_tokens":n}}`
 with rows in input order and every vector at the declared dimension.

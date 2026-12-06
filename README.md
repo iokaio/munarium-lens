@@ -17,6 +17,82 @@ instruction prefixes. Changing embedding models requires a new index. See the
 [model decision](docs/design/decisions.md), [runtime](docs/design/model-runtime.md)
 and [pilot](docs/design/reranker-eval.md).
 
+## Using Lens with Munarium Server
+
+Server can use Lens for semantic retrieval and reranking of authorized
+candidates. Lens 1.5.2 serves 768-dimensional embeddings; Server 1.5.1 accepts
+only 1,024-dimensional semantic indexes. Server 1.5.2 is in development.
+
+| Lens | Server | Embeddings | Reranking |
+|---|---|---|---|
+| 1.5.2 | 1.5.1 | Not supported: Server requires 1,024 dimensions | Supported |
+| 1.5.2 | 1.5.2 or later | Supported at 768 dimensions | Supported |
+
+For a temporary local startup, place both containers on a private Docker
+network. This uses the Server container guide's memory store and public
+evaluation token; it does not create a semantic index.
+
+```sh
+docker network create lens-evaluation
+docker run -d --rm --name lens --network lens-evaluation \
+  -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 \
+  iokaio/munarium-lens:1.5.2
+docker run --rm --name munarium-evaluation --network lens-evaluation \
+  -p 127.0.0.1:8080:8080 -p 127.0.0.1:50051:50051 \
+  -e MUNARIUM_STORE=memory -e MUNARIUM_AUTH_MODE=static \
+  -e MUNARIUM_STATIC_TOKENS=evaluation-token:evaluation:rw \
+  -e MUNARIUM_INFERENCE=enabled iokaio/munarium:1.5.2
+```
+
+After stopping Server, stop Lens with `docker stop lens` and remove the network
+with `docker network rm lens-evaluation`. The image and guide links for Server
+1.5.2 become available when that release is published. For semantic indexing,
+use PostgreSQL with pgvector, a builder and management credentials; register and
+probe the provider, bind a collection, build its index and enroll it as shown
+in the [Server Lens guide](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/lens.md).
+Use a service bearer and private TLS outside an isolated evaluation.
+
+For the CPU image, configure this Server `ProviderConfig` and collection binding:
+
+```yaml
+apiVersion: munarium.ioka.io/v1
+kind: ProviderConfig
+metadata: {name: lens}
+spec:
+  provider: openai-compatible
+  endpoint: http://lens:8787/v1
+  models:
+    embed: [gte-modernbert-base-int8]
+    rerank: [gte-reranker-modernbert-base-int8]
+  inference:
+    embedDimensions: 768
+  budgets:
+    dailyTotalTokens: 2000000
+```
+
+```json
+{
+  "expected_revision": 0,
+  "provider_config": "lens",
+  "embedding": {"model": "gte-modernbert-base-int8"},
+  "rerank": {"model": "gte-reranker-modernbert-base-int8", "max_candidates": 20},
+  "timeout_ms": 5000
+}
+```
+
+For Server 1.5.1, configure reranking alone: omit `models.embed`,
+`inference.embedDimensions` and the binding's `embedding` field. The
+768-dimensional embedding binding requires Server 1.5.2 or later.
+
+Omit `embedding.query_instruction`, `embedding.passage_instruction` and
+`rerank.instruction`: gte takes plain text. For CUDA FP16, use
+`gte-modernbert-base-f16` and `gte-reranker-modernbert-base-f16` in both
+places. Match the names actually advertised by `/v1/models`: CUDA auto mode
+uses INT8 when no usable GPU is present. Changing embedding identity or
+precision requires a new semantic index. See the
+[Server inference-endpoints guide](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/inference-endpoints.md)
+for provider application, authentication, placement and enrollment.
+
 ## Quick start
 
 For a local-only development service, run the CPU image:

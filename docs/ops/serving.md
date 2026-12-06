@@ -4,6 +4,12 @@ The reference backend loads no model assets and reports
 `"retrieval_model": false`. Use it for the synthetic probes in the
 [local walkthrough](../guides/local-development.md). The gte backend loads verified model bundles. Deployment qualification is pending.
 
+For Server compatibility and the exact gte model identities, see the
+[binding guide](../../README.md#using-lens-with-munarium-server). Server 1.5.1
+can use the reranker; 768-dimensional semantic embeddings require Server
+1.5.2 or later. Server must send gte inputs without query, passage or rerank
+instructions.
+
 ## Service authentication
 
 The proposed service profile uses a separate pool bearer for each endpoint.

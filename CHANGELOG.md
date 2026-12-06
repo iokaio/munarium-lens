@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Document Lens 1.5.2 compatibility and gte binding with Munarium Server
+  1.5.1 and the in-development 1.5.2 release.
+
 ## 1.5.2 — 2026-12-05
 
 - Include verified INT8 models in CPU images and archives, and INT8 and FP16
