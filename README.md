@@ -48,6 +48,6 @@ of shipping before review. Verify image signatures as described in the
 
 ## Documentation
 
-[Documentation index](docs/README.md) Â· [Design plan](docs/design-plan.md) Â· [Design index](docs/design/README.md) Â·
-[Operations](docs/ops/README.md) Â· [Contributing](CONTRIBUTING.md) Â·
-[Security](SECURITY.md) Â· [Third-party notices](THIRD_PARTY_NOTICES.md)
+[Documentation index](docs/README.md) · [Design plan](docs/design-plan.md) · [Design index](docs/design/README.md) ·
+[Operations](docs/ops/README.md) · [Contributing](CONTRIBUTING.md) ·
+[Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)

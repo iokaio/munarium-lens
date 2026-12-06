@@ -64,7 +64,7 @@ lists every refusal code and the order of checks.
 | `LENS_EMBEDDING_BACKEND`, `LENS_RERANKING_BACKEND` | `disabled` | `disabled`, `reference`, or `gte`. |
 | `LENS_EMBEDDING_ARTIFACTS`, `LENS_RERANKING_ARTIFACTS` | unset | Artifact directory of a `gte` stage. |
 | `LENS_EMBEDDING_MANIFEST_SHA256`, `LENS_RERANKING_MANIFEST_SHA256` | unset | Expected SHA-256 of that directory's `lens-manifest.json`. |
-| `LENS_REFERENCE_DIMENSIONS` | `1024` | Reference embedding dimension, 1â€“4096. Part of the served name. |
+| `LENS_REFERENCE_DIMENSIONS` | `1024` | Reference embedding dimension, 1–4096. Part of the served name. |
 | `LENS_MAX_BODY_BYTES` | `262144` | Largest request body. |
 | `LENS_MAX_ITEMS` | `64` | Most embedding inputs or rerank documents per request. |
 | `LENS_MAX_INPUT_TOKENS` | `512` | Most tokens per input or per query and document pair. |
