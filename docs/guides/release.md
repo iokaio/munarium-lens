@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 # Releasing Lens
 
-The 1.5.1 workflow is ready for a maintainer-run rehearsal after the change
-merges to `main`. It uses the read-only GitHub Packages API for its preflight;
+The 1.5.1 GHCR images and draft GitHub release were created by run 47574286944.
+Docker Hub requires the separate mirror below. Future releases use the
+read-only GitHub Packages API for the GHCR preflight;
 a package API 404 means this is the first release, while other API errors
 stop the run. Publication and production qualification remain separate
 maintainer decisions. The crate is not published.
@@ -27,11 +28,10 @@ The target 1.5.1 release must provide:
   Linux builds included. The CUDA build is compile-only on hosted CI; local
   GPU and no-GPU Docker qualification is required separately.
 - Registry publication checks the version and latest ordering through the
-  authenticated read-only Packages API,
+  authenticated read-only Packages API and Docker Hub's public registry,
   publishes an immutable revision tag, signs and verifies its digest before
   moving aliases, and permits retries only when existing immutable tags match
-  the certified digest. This path has local unit tests but has not been run
-  against a public release registry.
+  the certified digest. The Docker Hub path requires hosted qualification.
 
 Version `0.0.0` may be rehearsed but cannot be published.
 
@@ -66,6 +66,45 @@ workflow uses its own GitHub token for GHCR; it needs no stored registry
 secret. The plan job has `packages: read` and uses its job token; no registry
 login or package write is needed for rehearsal.
 
+The maintainer must also complete this Docker Hub checklist before publication
+or mirroring:
+
+- Create the public `iokaio/munarium-lens` Docker Hub repository.
+- Create an organization access token scoped to Image Push on that repository,
+  and store it interactively in the `release` environment:
+
+  ```sh
+  gh secret set DOCKERHUB_TOKEN -R iokaio/munarium-lens --env release
+  ```
+
+- Set the Docker Hub login name as a repository variable:
+
+  ```sh
+  gh variable set DOCKERHUB_USERNAME -R iokaio/munarium-lens --body 'DOCKER_HUB_LOGIN_NAME'
+  ```
+
+Replace `DOCKER_HUB_LOGIN_NAME` with the account name accepted by Docker Hub.
+Do not put the token on the command line.
+
+## Mirror an existing release
+
+After this workflow is merged to `main` and the checklist is complete, mirror
+1.5.1 without rebuilding by dispatching from `main` with publication enabled:
+
+```sh
+gh workflow run release-mirror-dockerhub.yml -R iokaio/munarium-lens --ref main -f version=1.5.1 -F publish=true
+```
+
+The release environment requires approval. The workflow reads the draft or
+published release's evidence through the GitHub API, verifies its recorded
+asset digest, checks the annotated tag and GHCR version tags against that
+evidence, and verifies the GHCR signatures. The evidence file itself was not
+separately signed for 1.5.1. It copies each image by digest, signs and verifies
+it under the mirror workflow's identity, and then promotes the Docker Hub
+tags. A fresh job verifies signatures and pulls both images anonymously. A
+retry refuses an immutable tag with a different digest and refuses to move
+`latest` backward. A dispatch with `publish=false` validates its inputs only.
+
 ## Rehearse and publish
 
 1. From `main`, dispatch **Lens release** with the checked-in version and
@@ -82,7 +121,9 @@ login or package write is needed for rehearsal.
    with `publish` checked. Review the evidence at the `release` environment
    gate. The job checks the candidate again, pushes the same index to
    `ghcr.io/iokaio/munarium-lens:sha-REV` and its `-cuda` counterpart, signs
-   and verifies each digest before moving version, minor and latest aliases,
+   and verifies each digest before moving version, minor and latest aliases.
+   It copies the same digests to Docker Hub, signs and verifies them there,
+   and moves the corresponding tags only after verification. It then
    signs the binary archives and model bundles, creates provenance attestations
    and creates or resumes a draft GitHub Release. The pulled-image
    jobs verify the signature and smoke test on each architecture.
@@ -120,7 +161,10 @@ gh attestation verify oci://ghcr.io/iokaio/munarium-lens@DIGEST --repo iokaio/mu
 ```
 
 Use the digest rather than a mutable tag when deploying. The signer identity
-above is exact and applies to this workflow on `main`.
+above is exact and applies to this workflow on `main`. For a Docker Hub image
+created by the mirror workflow, replace the registry with
+`docker.io/iokaio/munarium-lens` and the certificate identity with
+`https://github.com/iokaio/munarium-lens/.github/workflows/release-mirror-dockerhub.yml@refs/heads/main`.
 
 ## Verify a binary
 

@@ -51,8 +51,15 @@ with Ubuntu security updates from the 2026-12-05 00:00 UTC snapshot.
 NVIDIA distributes those components under the [NVIDIA Deep Learning Container
 License](https://developer.nvidia.com/ngc/nvidia-deep-learning-container-license)
 and accompanying component terms; NVIDIA proprietary components are licensed
-for use on systems with NVIDIA GPUs. The CUDA image has been tested locally
-but has not been released.
+for use on systems with NVIDIA GPUs. The CUDA image has been tested locally;
+production qualification remains pending.
+
+The release workflows use `crane` from
+[google/go-containerregistry](https://github.com/google/go-containerregistry)
+v0.21.2 (Apache-2.0) to copy certified images between registries. The Linux
+x86_64 release archive is pinned to SHA-256
+`897e7c342db072ba76531246fc18fbf3e8e298688b6ecf98916770984b263866`.
+This build-time tool is not included in Lens images or binaries.
 
 The optional `fetch` cargo feature, off by default, adds `ureq` and
 `ureq-proto` (MIT OR Apache-2.0), `rustls` (Apache-2.0 OR ISC OR MIT),

@@ -17,6 +17,20 @@ instruction prefixes. Changing embedding models requires a new index. See the
 [model decision](docs/design/decisions.md), [runtime](docs/design/model-runtime.md)
 and [pilot](docs/design/reranker-eval.md).
 
+## Container images
+
+CPU images are distributed through GHCR and Docker Hub. After a release is
+published or mirrored, pull either registry's version tag:
+
+```sh
+docker pull ghcr.io/iokaio/munarium-lens:1.5.1
+docker pull docker.io/iokaio/munarium-lens:1.5.1
+```
+
+The Linux x86_64 CUDA variant uses the `1.5.1-cuda` tag. Verify the signed
+digest before deployment as described in the [release guide](docs/guides/release.md).
+The images do not contain model weights.
+
 ## Model bundles
 
 Operators supply model files outside the repository or use the optional
