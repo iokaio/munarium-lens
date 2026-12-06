@@ -26,6 +26,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      checks: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
       sha: ${{ steps.plan.outputs.sha }}
@@ -44,6 +45,7 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           PUBLISH: ${{ inputs.publish }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/release_plan.py
       - name: Check release tags through GitHub Packages
         env:
@@ -59,7 +61,7 @@ jobs:
           python3 scripts/release_registry.py plan --version "$VERSION" --revision "$REVISION" --variant cuda "${args[@]}"
 
   build:
-    needs: plan
+    needs: [plan, prepare-models]
     strategy:
       fail-fast: false
       matrix:
@@ -75,6 +77,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: baked-models
+          path: ${{ runner.temp }}/lens-models
       - name: Build native image and extract its binary
         env:
           ARCH: ${{ matrix.arch }}
@@ -85,7 +91,8 @@ jobs:
           sudo apt-get install -y skopeo
           case "$ARCH" in amd64) ort_platform=linux-x64 ;; arm64) ort_platform=linux-arm64 ;; *) exit 1 ;; esac
           python3 scripts/onnxruntime_package.py --kind cpu --platform "$ort_platform" --output "$RUNNER_TEMP/ort-cpu" --verify-signature --save-package ort-package.nupkg
-          docker build --build-arg "SOURCE_REVISION=$REVISION" -t lens:build .
+          python3 scripts/verify_baked_models.py --root "$RUNNER_TEMP/lens-models"
+          docker build --build-context lens-models="$RUNNER_TEMP/lens-models" --build-arg "SOURCE_REVISION=$REVISION" -t lens:build .
           cid=$(docker create lens:build)
           trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
           docker cp "$cid:/munarium-lens" "munarium-lens-linux-$ARCH"
@@ -95,6 +102,8 @@ jobs:
           docker cp "$cid:/libonnxruntime_providers_shared.so" "bundle-$ARCH/libonnxruntime_providers_shared.so"
           docker cp "$cid:/usr/share/licenses/onnxruntime/." "bundle-$ARCH/licenses/"
           docker cp "$cid:/usr/share/licenses/munarium-lens/." "bundle-$ARCH/licenses/"
+          mkdir -p "bundle-$ARCH/models"
+          cp -a "$RUNNER_TEMP/lens-models/gte-modernbert-base-int8" "$RUNNER_TEMP/lens-models/gte-reranker-modernbert-base-int8" "bundle-$ARCH/models/"
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -C "bundle-$ARCH" -cf - . | gzip -n > "munarium-lens-linux-$ARCH.tar.gz"
           skopeo copy --format oci docker-daemon:lens:build "oci:oci-$ARCH:release"
           tar -cf "oci-$ARCH.tar" "oci-$ARCH"
@@ -109,7 +118,7 @@ jobs:
           retention-days: 7
 
   build-windows:
-    needs: plan
+    needs: [plan, prepare-models]
     runs-on: windows-2025
     permissions:
       contents: read
@@ -117,6 +126,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: baked-models
+          path: ${{ runner.temp }}/lens-models
       - name: Build and verify the Windows CPU package
         shell: pwsh
         run: |
@@ -128,11 +141,20 @@ jobs:
           python scripts/onnxruntime_package.py --kind cpu --platform win-x64 --output bundle --verify-signature
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item target/release/munarium-lens.exe bundle/munarium-lens.exe
-          Copy-Item LICENSE, NOTICE, THIRD_PARTY_NOTICES.md bundle/
+          Copy-Item LICENSE, NOTICE, THIRD_PARTY_NOTICES.md, scripts/model_attribution.txt bundle/
+          python scripts/verify_baked_models.py --root "$env:RUNNER_TEMP/lens-models"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory bundle/models | Out-Null
+          Copy-Item -Recurse "$env:RUNNER_TEMP/lens-models/gte-modernbert-base-int8", "$env:RUNNER_TEMP/lens-models/gte-reranker-modernbert-base-int8" bundle/models/
           python -c "import ctypes; ctypes.WinDLL(r'bundle/onnxruntime.dll')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           ./scripts/release_windows_smoke.ps1 -Executable bundle/munarium-lens.exe
           python scripts/release_zip.py bundle munarium-lens-windows-amd64.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive munarium-lens-windows-amd64.zip archive-check
+          python scripts/verify_baked_models.py --root archive-check/models --precision int8
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/release_model_smoke.py --binary archive-check/munarium-lens.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -142,7 +164,7 @@ jobs:
           retention-days: 7
 
   build-cuda:
-    needs: plan
+    needs: [plan, prepare-models]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -150,6 +172,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: baked-models
+          path: ${{ runner.temp }}/lens-models
       - name: Build CUDA image without a GPU
         env:
           REVISION: ${{ needs.plan.outputs.sha }}
@@ -158,9 +184,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y skopeo
           python3 scripts/onnxruntime_package.py --kind cuda --platform linux-x64 --output "$RUNNER_TEMP/ort-cuda" --verify-signature --save-package ort-package.nupkg
-          docker build -f Dockerfile.cuda --build-arg LENS_FEATURES=cuda,fetch --build-arg "SOURCE_REVISION=$REVISION" -t lens:cuda-build .
-          skopeo copy --format oci docker-daemon:lens:cuda-build oci:oci-cuda:release
-          tar -cf oci-cuda.tar oci-cuda
+          python3 scripts/verify_baked_models.py --root "$RUNNER_TEMP/lens-models"
+          docker build -f Dockerfile.cuda --build-context lens-models="$RUNNER_TEMP/lens-models" --build-arg "SOURCE_REVISION=$REVISION" -t lens:cuda-build .
+          skopeo copy --format oci docker-daemon:lens:cuda-build oci-archive:oci-cuda.tar:release
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: platform-cuda-amd64
@@ -168,52 +194,34 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  package-models:
+  prepare-models:
     needs: plan
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    outputs:
-      digest: ${{ steps.models.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - id: models
-        name: Fetch and verify each pinned model precision
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ${{ runner.temp }}/lens-model-cache
+          key: lens-models-${{ hashFiles('docs/design/gte-manifests/*.json') }}
+      - name: Prepare verified model files
         run: |
           set -euo pipefail
-          cargo fetch --locked
-          cargo build --locked --offline --release --features fetch
-          cache="$RUNNER_TEMP/lens-model-cache"
-          mkdir -p "$RUNNER_TEMP/lens-model-legal"
-          cp LICENSE THIRD_PARTY_NOTICES.md "$RUNNER_TEMP/lens-model-legal/"
-          for model in gte-modernbert-base gte-reranker-modernbert-base; do
-            case "$model" in
-              gte-modernbert-base) revision=e7f32e3c00f91d699e8c43b53106206bcc72bb22 ;;
-              gte-reranker-modernbert-base) revision=f7481e6055501a30fb19d090657df9ec1f79ab2c ;;
-            esac
-            for precision in int8 f16; do
-              bundle="$model-$precision"
-              printf "Model: Alibaba-NLP/%s\nModel card: https://huggingface.co/Alibaba-NLP/%s/tree/%s\nLicence: Apache-2.0 (declared by model card; upstream has no LICENSE file).\nTraining-data provenance review pending; maintainer accepted shipping before review.\n" "$model" "$model" "$revision" > "$RUNNER_TEMP/lens-model-legal/MODEL_ATTRIBUTION.txt"
-              digest=$(sha256sum "docs/design/gte-manifests/$bundle.json" | cut -d' ' -f1)
-              target/release/munarium-lens fetch --bundle "$bundle" --revision "$revision" --manifest-sha256 "$digest" --cache-dir "$cache"
-              tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -C "$cache" "$bundle" -C "$RUNNER_TEMP/lens-model-legal" LICENSE THIRD_PARTY_NOTICES.md MODEL_ATTRIBUTION.txt | gzip -n > "$RUNNER_TEMP/model-$bundle.tar.gz"
-            done
-          done
-          (cd "$RUNNER_TEMP" && sha256sum model-*.tar.gz > MODEL_SHA256SUMS)
-          echo "digest=$(sha256sum "$RUNNER_TEMP/MODEL_SHA256SUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          python3 scripts/prepare_models.py --output "$RUNNER_TEMP/lens-models" --cache "$RUNNER_TEMP/lens-model-cache"
+          python3 scripts/verify_baked_models.py --root "$RUNNER_TEMP/lens-models"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: model-bundles
-          path: |
-            ${{ runner.temp }}/model-*.tar.gz
-            ${{ runner.temp }}/MODEL_SHA256SUMS
+          name: baked-models
+          path: ${{ runner.temp }}/lens-models/
+          compression-level: 0
           if-no-files-found: error
           retention-days: 7
 
   assemble:
-    needs: [plan, build, build-windows, build-cuda, package-models]
+    needs: [plan, build, build-windows, build-cuda]
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -234,13 +242,19 @@ jobs:
         run: |
           set -euo pipefail
           tar -xf platform/oci-amd64.tar
+          rm platform/oci-amd64.tar
           tar -xf platform/oci-arm64.tar
-          tar -xf platform/oci-cuda.tar
+          rm platform/oci-arm64.tar
+          mkdir oci-cuda
+          tar -xf platform/oci-cuda.tar -C oci-cuda
+          rm platform/oci-cuda.tar
           python3 scripts/release_oci.py assemble oci-amd64 oci-arm64 image
           python3 scripts/release_oci.py verify-cuda oci-cuda
           mkdir dist
           tar -cf dist/image.tar image
+          rm -rf image oci-amd64 oci-arm64
           tar -cf dist/cuda-image.tar oci-cuda
+          rm -rf oci-cuda
           cp platform/munarium-lens-linux-* dist/
           cp platform/munarium-lens-windows-amd64.zip dist/
           (cd dist && sha256sum munarium-lens-linux-*.tar.gz munarium-lens-windows-amd64.zip > SHA256SUMS)
@@ -305,6 +319,7 @@ jobs:
           docker cp "$cid:/munarium-lens" actual-binary
           docker cp "$cid:/libonnxruntime.so" actual-runtime
           docker cp "$cid:/libonnxruntime_providers_shared.so" actual-shared
+          docker cp "$cid:/models" image-models
           docker rm "$cid"
           cmp actual-binary "dist/munarium-lens-linux-$ARCH"
           mkdir package-check
@@ -312,6 +327,9 @@ jobs:
           cmp actual-binary package-check/munarium-lens
           cmp actual-runtime package-check/libonnxruntime.so
           cmp actual-shared package-check/libonnxruntime_providers_shared.so
+          python3 scripts/verify_baked_models.py --root image-models --precision int8
+          python3 scripts/verify_baked_models.py --root package-check/models --precision int8
+          python3 scripts/release_model_smoke.py --binary package-check/munarium-lens
           docker run -d --name lens-smoke --network host -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 lens:certify
           trap 'docker rm -f lens-smoke >/dev/null 2>&1 || true' EXIT
           for attempt in $(seq 1 30); do
@@ -319,6 +337,7 @@ jobs:
             sleep 1
           done
           curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null
+          python3 scripts/release_model_smoke.py --url http://127.0.0.1:8787
           archive="$RUNNER_TEMP/trivy.tar.gz"
           curl -fsSL -o "$archive" "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-${TRIVY_ARCH}.tar.gz"
           echo "$TRIVY_SHA  $archive" | sha256sum -c -
@@ -351,11 +370,18 @@ jobs:
           CUDA_DIGEST: ${{ needs.assemble.outputs.cuda_digest }}
         run: |
           set -euo pipefail
+          rm -f dist/image.tar
           tar -xf dist/cuda-image.tar
+          rm dist/cuda-image.tar
           python3 scripts/release_oci.py verify-cuda oci-cuda "$CUDA_DIGEST"
           sudo apt-get update
           sudo apt-get install -y skopeo
           skopeo copy oci:oci-cuda:release docker-daemon:lens:cuda-certify
+          rm -rf oci-cuda
+          cid=$(docker create lens:cuda-certify)
+          docker cp "$cid:/models" image-models
+          docker rm "$cid"
+          python3 scripts/verify_baked_models.py --root image-models
           docker run -d --name lens-cuda-smoke --network host -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 lens:cuda-certify
           trap 'docker rm -f lens-cuda-smoke >/dev/null 2>&1 || true' EXIT
           for attempt in $(seq 1 30); do
@@ -363,6 +389,7 @@ jobs:
             sleep 1
           done
           curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null
+          python3 scripts/release_model_smoke.py --url http://127.0.0.1:8787
           archive="$RUNNER_TEMP/trivy-cuda.tar.gz"
           curl -fsSL -o "$archive" 'https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz'
           echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  '"$archive" | sha256sum -c -
@@ -385,6 +412,9 @@ jobs:
     outputs:
       digest: ${{ steps.evidence.outputs.digest }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: evidence-*
@@ -407,18 +437,21 @@ jobs:
           grep -Fx "source=$REVISION" evidence/evidence-cuda.txt
           grep -Fx 'checks=cuda-build,smoke-no-gpu,trivy' evidence/evidence-cuda.txt
           cat evidence/evidence-amd64.txt evidence/evidence-arm64.txt evidence/evidence-cuda.txt > release-evidence.txt
+          python3 scripts/model_inventory.py
           echo "digest=$(sha256sum release-evidence.txt | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           cat release-evidence.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-evidence
-          path: release-evidence.txt
+          path: |
+            release-evidence.txt
+            sbom.cdx.json
           if-no-files-found: error
           retention-days: 7
 
   publish:
     if: inputs.publish
-    needs: [plan, assemble, certify, certify-cuda, evidence, package-models]
+    needs: [plan, assemble, certify, certify-cuda, evidence]
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -442,16 +475,11 @@ jobs:
         with:
           name: release-evidence
           path: dist
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: model-bundles
-          path: ${{ runner.temp }}/lens-model-assets
       - name: Recheck the certified bytes
         env:
           DIGEST: ${{ needs.assemble.outputs.digest }}
           CUDA_DIGEST: ${{ needs.assemble.outputs.cuda_digest }}
           SUMS_DIGEST: ${{ needs.assemble.outputs.sums_digest }}
-          MODEL_SUMS_DIGEST: ${{ needs.package-models.outputs.digest }}
           EVIDENCE_DIGEST: ${{ needs.evidence.outputs.digest }}
           VERSION: ${{ needs.plan.outputs.version }}
           REVISION: ${{ needs.plan.outputs.sha }}
@@ -463,9 +491,8 @@ jobs:
           test "$remote_tag" = "$(printf '%s\trefs/tags/v%s^{}' "$REVISION" "$VERSION")"
           echo "$SUMS_DIGEST  dist/SHA256SUMS" | sha256sum -c -
           echo "$EVIDENCE_DIGEST  dist/release-evidence.txt" | sha256sum -c -
+          test "$(sed -n 's/^sbom-sha256=//p' dist/release-evidence.txt)" = "$(sha256sum dist/sbom.cdx.json | cut -d' ' -f1)"
           (cd dist && sha256sum -c SHA256SUMS)
-          echo "$MODEL_SUMS_DIGEST  $RUNNER_TEMP/lens-model-assets/MODEL_SHA256SUMS" | sha256sum -c -
-          (cd "$RUNNER_TEMP/lens-model-assets" && sha256sum -c MODEL_SHA256SUMS)
           tar -xf dist/image.tar
           tar -xf dist/cuda-image.tar
           python3 scripts/release_oci.py verify image "$DIGEST"
@@ -495,7 +522,7 @@ jobs:
           python3 scripts/release_registry.py publish --version "$VERSION" --revision "$REVISION" --digest "$CUDA_DIGEST" --variant cuda
           python3 scripts/release_dockerhub.py --version "$VERSION" --revision "$REVISION" --digest "$DIGEST"
           python3 scripts/release_dockerhub.py --version "$VERSION" --revision "$REVISION" --digest "$CUDA_DIGEST" --variant cuda
-          for asset in dist/munarium-lens-linux-*.tar.gz dist/munarium-lens-windows-amd64.zip "$RUNNER_TEMP"/lens-model-assets/model-*.tar.gz; do
+          for asset in dist/munarium-lens-linux-*.tar.gz dist/munarium-lens-windows-amd64.zip dist/sbom.cdx.json; do
             cosign sign-blob --yes --bundle "$asset.sigstore.json" "$asset"
           done
       - id: binary_attestation
@@ -505,7 +532,7 @@ jobs:
             dist/munarium-lens-linux-amd64.tar.gz
             dist/munarium-lens-linux-arm64.tar.gz
             dist/munarium-lens-windows-amd64.zip
-            ${{ runner.temp }}/lens-model-assets/model-*.tar.gz
+            dist/sbom.cdx.json
       - uses: actions/attest-build-provenance@62fc1d596301d0ab9914e1fec14dc5c8d93f65cd # v3.2.0
         with:
           subject-name: ghcr.io/iokaio/munarium-lens
@@ -526,7 +553,7 @@ jobs:
         run: |
           set -euo pipefail
           cp "$ATTESTATION" dist/provenance.intoto.jsonl
-          python3 scripts/release_github.py --version "$VERSION" dist/SHA256SUMS dist/munarium-lens-linux-*.tar.gz dist/munarium-lens-linux-*.tar.gz.sigstore.json dist/munarium-lens-windows-amd64.zip dist/munarium-lens-windows-amd64.zip.sigstore.json "$RUNNER_TEMP"/lens-model-assets/MODEL_SHA256SUMS "$RUNNER_TEMP"/lens-model-assets/model-* dist/provenance.intoto.jsonl dist/release-evidence.txt
+          python3 scripts/release_github.py --version "$VERSION" dist/SHA256SUMS dist/munarium-lens-linux-*.tar.gz dist/munarium-lens-linux-*.tar.gz.sigstore.json dist/munarium-lens-windows-amd64.zip dist/munarium-lens-windows-amd64.zip.sigstore.json dist/provenance.intoto.jsonl dist/release-evidence.txt dist/sbom.cdx.json dist/sbom.cdx.json.sigstore.json
       - id: visibility
         name: Report one-time package visibility requirement
         env:

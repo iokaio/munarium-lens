@@ -7,9 +7,7 @@
 //! the digest with the one the operator configured, then reads every listed
 //! file once, checks its size and SHA-256 and keeps the bytes it will load.
 //! Loading uses those verified bytes, so a file changed after verification
-//! is never read. Verification downloads nothing. The optional fetcher
-//! (`fetch` feature) checks a downloaded bundle with the same [`parse`] and
-//! file checks before any stage loads it.
+//! is never read. Verification downloads nothing.
 //!
 //! The digest covers the manifest file's exact bytes. This is the provisional
 //! canonical form until the model artifact owner freezes a serialization.
@@ -36,7 +34,7 @@ pub(crate) const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 const MAX_FILES: usize = 64;
 
 /// Content-free reason a stage's artifacts were rejected.
-// A fetch-only build parses manifests but loads no stage.
+// Manifest parsing is independent of the runtime backend.
 #[cfg_attr(not(feature = "gte"), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ArtifactError {
@@ -214,16 +212,8 @@ pub(crate) struct Listing {
     pub(crate) files: Vec<ListedFile>,
 }
 
-impl Listing {
-    #[cfg(feature = "fetch")]
-    pub(crate) fn served_model(&self) -> &str {
-        &self.manifest.served_model
-    }
-}
-
 /// Check manifest bytes against `expected_sha256`, then the schema and every
-/// listed path. Loading and the fetcher both start here, so a downloaded
-/// bundle meets exactly the checks of an operator-supplied one.
+/// listed path before loading a model.
 pub(crate) fn parse(
     manifest_bytes: &[u8],
     expected_sha256: &[u8; 32],
@@ -345,22 +335,6 @@ pub(crate) fn verify(
     })
 }
 
-/// Verify `lens-manifest.json` in `directory` and every file it lists, with
-/// the shared [`parse`] and file checks but no stage profile, keeping no
-/// file bytes. Returns the manifest's served name. This is the fetcher's
-/// final check; loading a stage still applies the full stage verification.
-#[cfg(feature = "fetch")]
-pub(crate) fn verify_files(
-    directory: &Path,
-    expected_sha256: &[u8; 32],
-) -> Result<String, ArtifactError> {
-    let manifest = read_regular(&directory.join(MANIFEST_FILE), MAX_MANIFEST_BYTES)
-        .ok_or(ArtifactError::ManifestUnreadable)?;
-    let listing = parse(&manifest, expected_sha256)?;
-    check_files(directory, &listing, |_| false)?;
-    Ok(listing.manifest.served_model)
-}
-
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -395,7 +369,7 @@ pub(crate) mod tests {
 
     #[test]
     fn parse_requires_the_pinned_manifest_digest() {
-        // Shared by stage loading and the fetcher, so checked in every build
+        // Checked in every build
         // that has this module.
         let bytes = format!(
             r#"{{"format":"{FORMAT}","stage":"embedding","backend":"gte","served_model":"m","precision":"f32","upstream":{{"repository":"r","revision":"v"}},"files":[{{"path":"a","size":0,"sha256":"{}"}}]}}"#,

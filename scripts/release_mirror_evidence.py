@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 
 from release_registry import DIGEST, REVISION, VERSION
@@ -15,7 +16,7 @@ def parse_evidence(data):
         lines = data.decode('utf-8').splitlines()
     except UnicodeDecodeError as error:
         raise ValueError('invalid release evidence') from error
-    if len(lines) != 12:
+    if len(lines) < 12 or any(not re.fullmatch(r'(?:model-file=[A-Za-z0-9_./-]+ sha256=|sbom-sha256=)[a-f0-9]{64}', line) for line in lines[12:]):
         raise ValueError('invalid release evidence length')
     rows = []
     for start in range(0, 12, 4):

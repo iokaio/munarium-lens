@@ -61,6 +61,11 @@ module ReleaseWorkflowLint
       if release
         Array(job['steps']).each do |step|
           next unless step.is_a?(Hash)
+          if File.basename(name) == 'release.yml' && step['run'].is_a?(String) &&
+             step['run'].match?(%r{\bscripts/release_plan\.py\b}) &&
+             (!step['env'].is_a?(Hash) || step['env']['GITHUB_TOKEN'] != '${{ github.token }}')
+            errors << "#{name}: #{job_name} release plan step needs step-scoped GITHUB_TOKEN"
+          end
           if strings([step['run'], step['with']]).any? { |value| UNSAFE_EXPRESSION.match?(value) }
             errors << "#{name}: #{job_name} has an unsafe expression in run or with"
           end

@@ -4,7 +4,7 @@ name: supply chain
 # a required status check: a finding here, such as a new RustSec advisory,
 # does not block merging until a maintainer makes the check required.
 # It audits licenses, advisories, bans and sources for the default
-# gte graph and the all-features graph, which adds `fetch`. The policy is in deny.toml.
+# gte graph and the all-features graph, including CUDA. The policy is in deny.toml.
 
 on:
   push:
@@ -42,5 +42,5 @@ jobs:
         run: cargo fetch --locked
       - name: Default graph
         run: cargo deny --locked check
-      - name: All-features graph (adds fetch)
+      - name: All-features graph
         run: cargo deny --locked --all-features check

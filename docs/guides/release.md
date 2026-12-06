@@ -8,20 +8,20 @@ a package API 404 means this is the first release, while other API errors
 stop the run. Publication and production qualification remain separate
 maintainer decisions. The crate is not published.
 
-The target 1.5.1 release must provide:
+The 1.5.2 release must provide:
 
 - CPU binaries for Linux x86_64, Linux arm64 and Windows x86_64, each packaged
   with its pinned, SHA-256-verified ONNX Runtime native library. The CPU image
-  supports the Linux architectures. Model bundles are published separately.
+  supports the Linux architectures. Both include the INT8 model files.
 - A Linux x86_64 CUDA image built on a digest-pinned NVIDIA CUDA/cuDNN runtime
   base, with the verified CUDA provider and its native-library notices. Bare
   binary operators install CUDA 13 and cuDNN 9 themselves, with an NVIDIA
   driver meeting the CUDA 13 requirements and a Turing-or-newer GPU.
-- Separately verified INT8 and FP16 bundles for both gte models. `LENS_DEVICE`
+- Verified INT8 models in both CPU artifacts, plus INT8 and FP16 in the CUDA image. `LENS_DEVICE`
   defaults to `auto`: select CUDA FP16 only after provider registration and a
   successful startup probe; otherwise select CPU INT8. Explicit CPU selects
   INT8, and explicit CUDA fails readiness when unavailable. Device selection
-  precedes any model fetch. CPU INT8 and CUDA FP16 passed local smoke tests;
+  precedes model loading. CPU INT8 and CUDA FP16 passed local smoke tests;
   production qualification remains separate.
 - Checksums, signatures, provenance, certification and pulled-image smoke
   tests covering the actual CPU and CUDA artifacts, with Windows and native
@@ -63,8 +63,9 @@ annotated tag `vX.Y.Z` pointing at the dispatch commit under the tag ruleset.
 The maintainer must configure the `release` environment to permit only `main`,
 require a reviewer, and disallow administrator bypass. The
 workflow uses its own GitHub token for GHCR; it needs no stored registry
-secret. The plan job has `packages: read` and uses its job token; no registry
-login or package write is needed for rehearsal.
+secret. The plan job uses its token with `packages: read` for registry checks
+and `checks: read` for required check runs; no registry login or package write
+is needed for rehearsal.
 
 The maintainer must also complete this Docker Hub checklist before publication
 or mirroring:
@@ -110,7 +111,8 @@ retry refuses an immutable tag with a different digest and refuses to move
 1. From `main`, dispatch **Lens release** with the checked-in version and
    `publish` unchecked. The run builds each architecture natively, assembles an
    OCI index and CUDA image without registry credentials, verifies the four
-   model bundles, runs checks and smoke tests, and scans the images. The
+   baked model files, runs real embedding and reranking smoke tests, and scans
+   the images. The
    evidence artifact identifies the commit, digests and checks. No release
    environment is entered in a rehearsal.
 2. Inspect the run, scan results and evidence. Correct any failures and repeat
@@ -124,12 +126,13 @@ retry refuses an immutable tag with a different digest and refuses to move
    and verifies each digest before moving version, minor and latest aliases.
    It copies the same digests to Docker Hub, signs and verifies them there,
    and moves the corresponding tags only after verification. It then
-   signs the binary archives and model bundles, creates provenance attestations
+   signs the binary archives and SBOM, creates provenance attestations
    and creates or resumes a draft GitHub Release. The pulled-image
    jobs verify the signature and smoke test on each architecture.
 4. Review the pulled-image jobs and release assets, write the release notes,
    and publish the draft manually. Record production qualification evidence
-   separately; the model bundles are release assets, not embedded in images.
+   separately. Images and archives include model weights; there are no separate
+   model bundle assets.
 
 On the first publish, GHCR can create the package private. Both image configs
 carry the `org.opencontainers.image.source` label for this repository, which

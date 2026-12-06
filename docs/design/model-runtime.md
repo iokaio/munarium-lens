@@ -11,9 +11,8 @@ sends plain queries and passages to both stages, with no instruction prefix.
 A new embedding identity requires a new index.
 
 The default `gte` feature uses `ort` 2.0.0-rc.15 with ONNX Runtime 1.31.0;
-`fetch` is optional. The native library is installed before startup, with no
-runtime download. Both stages are disabled until the operator configures their
-verified bundles. See the [local guide](../guides/local-development.md) and
+the native library is installed before startup. Release artifacts include the
+verified models and enable both stages; Lens makes no runtime downloads. See the [local guide](../guides/local-development.md) and
 [evaluation](reranker-eval.md).
 
 ## Model pair candidates

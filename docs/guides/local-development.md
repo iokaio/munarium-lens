@@ -13,9 +13,7 @@ cargo build --locked --offline
 ```
 
 To check the feature graphs as well, repeat the clippy and test commands with
-`--features fetch`. The
-fetcher's tests use a local in-process HTTP server on `127.0.0.1` and never
-contact Hugging Face or GitHub. With [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
+`--features cuda`. With [cargo-deny](https://github.com/EmbarkStudios/cargo-deny)
 installed, `cargo deny check` and `cargo deny --all-features check` apply the
 license, advisory, ban and source policy in [`deny.toml`](../../deny.toml),
 as the advisory supply-chain workflow does.
@@ -66,10 +64,6 @@ lists every refusal code and the order of checks.
 | `LENS_EMBEDDING_BACKEND`, `LENS_RERANKING_BACKEND` | `disabled` | `disabled`, `reference`, or `gte`. |
 | `LENS_EMBEDDING_ARTIFACTS`, `LENS_RERANKING_ARTIFACTS` | unset | Artifact directory of a `gte` stage. |
 | `LENS_EMBEDDING_MANIFEST_SHA256`, `LENS_RERANKING_MANIFEST_SHA256` | unset | Expected SHA-256 of that directory's `lens-manifest.json`. |
-| `LENS_EMBEDDING_BUNDLE`, `LENS_RERANKING_BUNDLE` | unset | `fetch` builds: bundle fetched for a `gte` stage at startup. Replaces `LENS_*_ARTIFACTS`. |
-| `LENS_EMBEDDING_BUNDLE_REVISION`, `LENS_RERANKING_BUNDLE_REVISION` | unset | Pinned Hugging Face commit of that bundle, 40 lowercase hex characters. |
-| `LENS_MODEL_CACHE_DIR` | unset | Writable directory that fetched bundles go into, outside any Lens checkout. Required with a bundle. |
-| `LENS_MODEL_FETCH_TIMEOUT_SECS` | `3600` | Total time allowed to download one file, 1–86400. Only with a bundle. |
 | `LENS_REFERENCE_DIMENSIONS` | `1024` | Reference embedding dimension, 1–4096. Part of the served name. |
 | `LENS_MAX_BODY_BYTES` | `262144` | Largest request body. |
 | `LENS_MAX_ITEMS` | `64` | Most embedding inputs or rerank documents per request. |
@@ -99,9 +93,8 @@ at startup. An unavailable CUDA provider never silently changes an explicit
 
 ## gte models
 
-Set `LENS_EMBEDDING_BACKEND=gte` and
-`LENS_RERANKING_BACKEND=gte` and provide verified directories and manifest
-digests for each stage. The earlier FP16
+Release artifacts enable both gte stages with bundled verified directories.
+Source builds can configure stages and verified directories explicitly. The earlier FP16
 [manifests](../design/gte-manifests) name `gte-modernbert-base-f16` and
 `gte-reranker-modernbert-base-f16`; their SHA-256 values and full upstream
 revisions are in the [runtime page](../design/model-runtime.md#model-pair-candidates).
@@ -126,71 +119,24 @@ and rerank pairs over the configured limit, including special tokens, are refuse
 with `input_too_long`; neither is truncated. Batches retain the existing
 item, body and total-token limits.
 
-## Fetching and offline use
+## Offline models and local image builds
 
-The optional `fetch` feature can populate an operator-owned cache. This manual
-command fetches the explicitly named precision. Example:
+Release images and archives include verified models. A source build can use
+operator-provided read-only directories via `LENS_EMBEDDING_ARTIFACTS` and
+`LENS_RERANKING_ARTIFACTS` and the matching `LENS_*_MANIFEST_SHA256` values.
+Each directory must contain the checked-in manifest as `lens-manifest.json` and
+all files it lists. Overrides must match the resolved precision: CPU INT8 or
+CUDA FP16. A mismatch fails readiness. No runtime downloads occur.
 
-```sh
-cargo build --locked --release --features fetch
-munarium-lens fetch --bundle gte-reranker-modernbert-base-int8 \
-  --revision f7481e6055501a30fb19d090657df9ec1f79ab2c \
-  --manifest-sha256 8665c2bdfcfeb500953dc12592b7edc913b574a891994d14c2d2d0f4cd1c1cde \
-  --cache-dir /srv/lens-cache
-```
-
-For the embedder use `gte-modernbert-base-int8`, revision
-`e7f32e3c00f91d699e8c43b53106206bcc72bb22`, and digest
-`b41f0bd7c062df1f090e22bc061c5dbc69b4e456bbcb79e9a2fb4c84e94175bf`.
-A `fetch` build can instead set the corresponding `LENS_*_BUNDLE`,
-`LENS_*_BUNDLE_REVISION`, manifest digest and `LENS_MODEL_CACHE_DIR` for
-startup fetching. With no bundle setting no outbound request occurs. The
-configured gte bundle and digest must identify a pinned precision; Lens then
-uses the selected device's corresponding compiled-in pin and cache directory.
-The fetcher uses HTTPS, fixed sources and allowlisted redirects; proxy settings
-change the route, not the target. Store weights outside the checkout.
-
-For the gte pins, Lens verifies its embedded manifest against the supplied
-digest before fetching only listed files from the fixed upstream repository.
-It follows HTTPS redirects only to `huggingface.co` and subdomains of
-`cdn.hf.co`. Other bundle pins use the fixed Munarium Hugging Face repository
-and GitHub release backup; their redirect hosts are `huggingface.co`,
-`cdn.hf.co` subdomains, `github.com` and `release-assets.githubusercontent.com`.
-The default timeout is 3,600 seconds per file. Downloads use temporary files,
-check size and SHA-256 before renaming, then verify the complete directory.
-An existing verified cache needs no connection. The standard `HTTPS_PROXY`
-and `NO_PROXY` settings control the transport route; proxy credentials are not
-logged. The importer, available with `fetch`, installs a predownloaded bundle
-without network access:
+To prepare build inputs outside the checkout, run:
 
 ```sh
-munarium-lens import /srv/downloaded-bundle /srv/lens-cache <manifest-sha256>
+python scripts/prepare_models.py --output /tmp/lens-models --cache /tmp/lens-model-cache
+python scripts/onnxruntime_package.py --kind cpu --platform linux-x64 --output /tmp/lens-ort --verify-signature --save-package ort-package.nupkg
+docker build --build-context lens-models=/tmp/lens-models -t lens:local .
 ```
 
-The importer will not replace an invalid existing cache directory. Keep mounts
-read-only for serving when using `LENS_*_ARTIFACTS` and protect service
-credentials as described in the [serving guide](../ops/serving.md).
-
-Alternatively, download the upstream files at the pinned revisions into
-separate directories, copy the checked-in manifest to each directory as
-`lens-manifest.json`, and configure `LENS_*_ARTIFACTS` and its digest. Lens
-checks every listed file before loading. The ignored real-weight test uses
-`LENS_GTE_TEST_DIR` pointing at a directory containing `gte-embedding` and
-`gte-reranker` subdirectories with the INT8 manifests and files. Place the
-verified native library beside the test executable as well. The test requires
-embedding cosine above 0.95 versus FP32 and reranker logit agreement within
-0.02 of the architecture-specific INT8 reference. The arm64 reference was
-recorded under emulation; native arm64 qualification is still required.
-
-The Dockerfile's default image includes `gte`; `--build-arg LENS_FEATURES=fetch`
-adds the fetcher. No image contains weights. The default listener and stages
-remain disabled as described above; use the [service bearer](../ops/serving.md#service-authentication)
-when exposing the service beyond loopback.
-
-For the CUDA image with `--gpus all`, mount each stage's FP16 bundle read-only
-and set its `LENS_*_ARTIFACTS` and `LENS_*_MANIFEST_SHA256` to that bundle and
-its FP16 digest from the runtime page. With no GPU, auto mode needs INT8 mounts
-instead, or use configured fetch bundles to resolve the precision at startup.
-
-Before building an image, place the verified NuGet package in the build context:
-run `python scripts/onnxruntime_package.py --kind cpu --platform linux-x64 --output /tmp/lens-ort --verify-signature --save-package ort-package.nupkg` for the CPU image. For the CUDA image, use `--kind cuda` with the same platform and output options. The Dockerfile verifies the package digest again before extraction. Remove the local package after the build.
+For CUDA, verify the `cuda` NuGet package instead, then build with
+`-f Dockerfile.cuda` and the same named context. Remove the local package after
+building. These downloads are build-time only. The ignored real-weight tests
+require the pinned model files and native ONNX Runtime library.

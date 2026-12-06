@@ -25,13 +25,13 @@ and [Alibaba-NLP/gte-reranker-modernbert-base](https://huggingface.co/Alibaba-NL
 are attributed to Alibaba-NLP. Both cards declare Apache-2.0; neither
 upstream repository contains a LICENSE file. The [Apache-2.0 license](LICENSE)
 is included here. Training-data provenance review remains pending, with the
-maintainer's acceptance of shipping before it. The repository and images contain no weights. Release model bundles redistribute
+maintainer's acceptance of shipping before it. The repository contains no weights. Release images and archives redistribute
 the Alibaba-NLP weights and tokenizers and carry this attribution and the
 Apache-2.0 licence text.
 
 The CPU INT8 and CUDA FP16 exports come from those same model
 repositories and carry the same stated model-card attribution and licence.
-INT8 model manifests and fetch pins are included; the backend serves INT8 on
+INT8 and FP16 model manifests are included; the backend serves INT8 on
 CPU. CUDA FP16 has passed a local pilot; production qualification remains pending.
 
 Microsoft [ONNX Runtime](https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.31.0)
@@ -61,28 +61,14 @@ x86_64 release archive is pinned to SHA-256
 `897e7c342db072ba76531246fc18fbf3e8e298688b6ecf98916770984b263866`.
 This build-time tool is not included in Lens images or binaries.
 
-The optional `fetch` cargo feature, off by default, adds `ureq` and
-`ureq-proto` (MIT OR Apache-2.0), `rustls` (Apache-2.0 OR ISC OR MIT),
-`rustls-webpki` (ISC), `ring` (Apache-2.0 AND ISC; its source carries
-BoringSSL-derived code under the terms in its license files),
-`webpki-roots` (CDLA-Permissive-2.0: Mozilla's CA root certificates compiled
-in as data), `untrusted` (ISC), `subtle` (BSD-3-Clause) and further MIT OR
-Apache-2.0 crates, with `serde_json` and `sha2` as normal dependencies. The
-offline importer uses `tempfile` (MIT OR Apache-2.0) for its staging directory. A
-binary or image built with `fetch` needs notices generated from that graph,
-including the `ring` and `webpki-roots` license texts. The fetcher downloads
-model bundles from fixed sources at run time; the
-bundles keep their upstream licenses and are not part of the binary or
-image.
-
 The [Dockerfile](Dockerfile) builds on `rust:1.100.1-bookworm` pinned at
 `sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85`.
 Its minimal runtime libraries and certificate bundle come from `debian:12-slim`
 pinned at `sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e`,
 with packages from the 2026-12-05 00:00 UTC Debian snapshots. The image retains
 the copied packages' Debian copyright files and package metadata. The default
-image includes the model runtime but no HTTP client; `--build-arg
-LENS_FEATURES=fetch` adds the fetcher graph above.
+image includes the model runtime and INT8 models; the CUDA image also includes
+FP16 models.
 
 Before distributing a binary or image, generate and review notices from its
 exact shipping dependency graph and runtime image, retain applicable license
@@ -158,7 +144,7 @@ retain the applicable license texts for the exact built platform.
 | mio | 1.2.4 | MIT |
 | monostate | 0.1.18 | MIT OR Apache-2.0 |
 | monostate-impl | 0.1.18 | MIT OR Apache-2.0 |
-| munarium-lens | 1.5.1 | Apache-2.0 |
+| munarium-lens | 1.5.2 | Apache-2.0 |
 | ndarray | 0.17.2 | MIT OR Apache-2.0 |
 | nom | 7.1.3 | MIT |
 | num-complex | 0.4.6 | MIT OR Apache-2.0 |

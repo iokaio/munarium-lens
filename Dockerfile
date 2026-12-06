@@ -1,17 +1,9 @@
 # syntax=docker/dockerfile:1
 # SPDX-License-Identifier: Apache-2.0
 #
-# CPU image: ONNX Runtime and a dynamically linked binary on a minimal Debian runtime. No variant contains model
-# weights. LENS_FEATURES selects the variant; nothing else is accepted:
-#
-#   ""             Default image: reference and gte ONNX models.
-#   "fetch"  Adds the verified bundle fetcher.
-# No image contains weights. Model bundles must be supplied by the operator
-# or fetched with the optional fetcher.
-#
-# Both stages are disabled and the listener is loopback-only unless the
-# operator configures them at run time. Without bundle settings no variant
-# makes an outbound connection. See docs/guides/local-development.md.
+# CPU image: ONNX Runtime and verified INT8 models on a minimal Debian runtime.
+# The listener remains loopback-only unless the operator configures it.
+# Supply verified models using the lens-models named build context.
 #
 # The build fetches the locked crates. Base image digests:
 # Rust: sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85
@@ -24,8 +16,6 @@ FROM rust:1.100.1-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7de
 # which would also download the contributor lint components.
 ENV RUSTUP_TOOLCHAIN=1.100.1
 RUN apt-get update && apt-get install -y --no-install-recommends python3 ca-certificates && rm -rf /var/lib/apt/lists/*
-# Empty or `fetch`. Nothing else is accepted.
-ARG LENS_FEATURES=""
 ARG TARGETARCH
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
@@ -33,12 +23,7 @@ COPY src ./src
 COPY docs/design/gte-manifests ./docs/design/gte-manifests
 COPY scripts/onnxruntime_package.py ./scripts/onnxruntime_package.py
 COPY ort-package.nupkg /tmp/ort-package.nupkg
-RUN case "$LENS_FEATURES" in \
-      "" | fetch) ;; \
-      *) echo "LENS_FEATURES must be empty or fetch" >&2; exit 1 ;; \
-    esac \
- && cargo build --locked --release ${LENS_FEATURES:+--features "$LENS_FEATURES"} \
- && mkdir -p /out/cache \
+RUN cargo build --locked --release \
  && case "$TARGETARCH" in amd64) ort_arch=linux-x64 ;; arm64) ort_arch=linux-arm64 ;; *) exit 1 ;; esac \
  && python3 scripts/onnxruntime_package.py --kind cpu --platform "$ort_arch" --output /out --package /tmp/ort-package.nupkg \
  && cp target/release/munarium-lens /out/munarium-lens
@@ -67,21 +52,20 @@ RUN mkdir -p /runtime/lib /runtime/etc/ssl/certs /runtime/var/lib/dpkg /runtime/
 FROM scratch
 COPY --from=runtime-deps /runtime/ /
 ARG SOURCE_REVISION="unknown"
-ARG LENS_FEATURES=""
 LABEL org.opencontainers.image.source="https://github.com/iokaio/munarium-lens" \
       org.opencontainers.image.revision=$SOURCE_REVISION \
       org.opencontainers.image.licenses="Apache-2.0" \
-      org.opencontainers.image.title="Munarium Lens (${LENS_FEATURES:-gte})" \
-      org.opencontainers.image.description="Munarium Lens, default gte ONNX runtime; optional features: ${LENS_FEATURES:-none}. Images contain no model weights. The fetch variant downloads pinned bundles from fixed sources."
+      org.opencontainers.image.title="Munarium Lens" \
+      org.opencontainers.image.description="Munarium Lens with verified INT8 models."
 COPY --from=builder /out/munarium-lens /munarium-lens
 COPY --from=builder /out/libonnxruntime.so /libonnxruntime.so
 COPY --from=builder /out/libonnxruntime_providers_shared.so /libonnxruntime_providers_shared.so
 COPY --from=builder /out/ONNXRUNTIME_LICENSE /out/ThirdPartyNotices.txt /usr/share/licenses/onnxruntime/
-# An empty cache directory owned by the runtime user, so a named volume
-# mounted here starts writable. With a read-only root filesystem, mount a
-# volume (emptyDir or a PVC) here before setting LENS_MODEL_CACHE_DIR.
-COPY --from=builder --chown=65532:65532 /out/cache /var/cache/lens
+COPY --from=lens-models /gte-modernbert-base-int8 /models/gte-modernbert-base-int8
+COPY --from=lens-models /gte-reranker-modernbert-base-int8 /models/gte-reranker-modernbert-base-int8
 COPY LICENSE NOTICE THIRD_PARTY_NOTICES.md /usr/share/licenses/munarium-lens/
+COPY scripts/model_attribution.txt /usr/share/licenses/munarium-lens/MODEL_ATTRIBUTION.txt
+ENV LENS_EMBEDDING_BACKEND=gte LENS_RERANKING_BACKEND=gte
 USER 65532:65532
 EXPOSE 8787
 ENTRYPOINT ["/munarium-lens"]

@@ -3,8 +3,9 @@ import copy
 import io
 import json
 import unittest
+import urllib.error
 from unittest.mock import mock_open, patch
-from release_plan import REQUIRED, main, validate
+from release_plan import REQUIRED, fetch_checks, main, validate
 
 
 class PlanTest(unittest.TestCase):
@@ -17,6 +18,31 @@ class PlanTest(unittest.TestCase):
 
     def test_valid(self):
         validate(*self.args)
+
+    def test_check_run_request_uses_token_only_when_present(self):
+        for token in (None, "", "synthetic-token"):
+            with self.subTest(authenticated=bool(token)):
+                response = io.BytesIO(b'{"check_runs": []}')
+                with patch("release_plan.urllib.request.urlopen", return_value=response) as open_url:
+                    self.assertEqual(fetch_checks("https://api.github.com/example", token), {"check_runs": []})
+                request = open_url.call_args.args[0]
+                expected = "Bearer " + token if token else None
+                self.assertEqual(request.get_header("Authorization"), expected)
+                self.assertEqual(open_url.call_args.kwargs["timeout"], 30)
+
+    def test_rate_limit_errors_report_status_and_authentication_without_token(self):
+        for code in (403, 429):
+            for token in (None, "synthetic-secret-token"):
+                with self.subTest(code=code, authenticated=bool(token)):
+                    error = urllib.error.HTTPError("https://api.github.com/example", code,
+                                                   "synthetic-secret-token", {}, None)
+                    with patch("release_plan.urllib.request.urlopen", side_effect=error):
+                        with self.assertRaises(ValueError) as raised:
+                            fetch_checks("https://api.github.com/example", token)
+                    expected = f"GitHub check-runs HTTP {code} (authenticated: {'yes' if token else 'no'})"
+                    self.assertEqual(str(raised.exception), expected)
+                    self.assertNotIn("synthetic-secret-token", str(raised.exception))
+                    self.assertTrue(raised.exception.__suppress_context__)
 
     def test_negative_controls(self):
         changes = {0: "1.2.3;echo", 1: "invalid", 2: "refs/heads/other", 3: "bad",
@@ -52,15 +78,17 @@ class PlanTest(unittest.TestCase):
 
     def test_rehearsal_main_does_not_look_up_tag(self):
         env = {"VERSION": "0.0.0", "PUBLISH": "false", "GITHUB_REF": "refs/heads/main",
+               "GITHUB_TOKEN": "synthetic-token",
                "GITHUB_SHA": "a" * 40, "GITHUB_OUTPUT": "synthetic-output"}
         response = io.BytesIO(json.dumps(self.args[8][0]).encode())
         with (patch.dict("os.environ", env), patch("builtins.open", mock_open()),
               patch("release_plan.tomllib.load", return_value={"package": {"version": "0.0.0"}}),
               patch("release_plan.command", side_effect=AssertionError("unexpected tag lookup")),
               patch("release_plan.subprocess.run") as run,
-              patch("release_plan.urllib.request.urlopen", return_value=response)):
+              patch("release_plan.urllib.request.urlopen", return_value=response) as open_url):
             run.return_value.returncode = 0
             main()
+            self.assertEqual(open_url.call_args.args[0].get_header("Authorization"), "Bearer synthetic-token")
 
     def test_non_main_fails_before_network_or_tag_lookup(self):
         env = {"VERSION": "1.2.3", "PUBLISH": "false", "GITHUB_REF": "refs/heads/other",
