@@ -26,6 +26,7 @@ jobs:
     permissions:
       contents: read
       packages: read
+      checks: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
       sha: ${{ steps.plan.outputs.sha }}
@@ -44,6 +45,7 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
           PUBLISH: ${{ inputs.publish }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: python3 scripts/release_plan.py
       - name: Check release tags through GitHub Packages
         env:

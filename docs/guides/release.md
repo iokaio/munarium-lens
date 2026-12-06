@@ -63,8 +63,9 @@ annotated tag `vX.Y.Z` pointing at the dispatch commit under the tag ruleset.
 The maintainer must configure the `release` environment to permit only `main`,
 require a reviewer, and disallow administrator bypass. The
 workflow uses its own GitHub token for GHCR; it needs no stored registry
-secret. The plan job has `packages: read` and uses its job token; no registry
-login or package write is needed for rehearsal.
+secret. The plan job uses its token with `packages: read` for registry checks
+and `checks: read` for required check runs; no registry login or package write
+is needed for rehearsal.
 
 The maintainer must also complete this Docker Hub checklist before publication
 or mirroring:

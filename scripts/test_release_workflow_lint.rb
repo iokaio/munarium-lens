@@ -104,10 +104,25 @@ class ReleaseWorkflowLintTest < Minitest::Test
     assert_empty check(doc)
   end
 
+  def test_release_plan_requires_step_scoped_github_token
+    doc = workflow
+    doc['jobs']['plan'] = { 'permissions' => { 'checks' => 'read' }, 'steps' => [
+      { 'run' => 'python3 scripts/release_plan.py', 'env' => { 'GITHUB_TOKEN' => '${{ github.token }}' } }
+    ] }
+    assert_empty check(doc)
+    doc['jobs']['plan']['steps'][0]['env'].delete('GITHUB_TOKEN')
+    assert check(doc).any? { |error| error.include?('step-scoped GITHUB_TOKEN') }
+    doc['jobs']['plan']['env'] = { 'GITHUB_TOKEN' => '${{ github.token }}' }
+    assert check(doc).any? { |error| error.include?('step-scoped GITHUB_TOKEN') }
+  end
+
   def test_reconciled_workflow_uses_read_only_plan_and_anonymous_pull_checks
     doc = YAML.safe_load_file('.github/workflows/release.yml', aliases: false)
     plan = doc['jobs']['plan']
     assert_equal 'read', plan['permissions']['packages']
+    assert_equal 'read', plan['permissions']['checks']
+    source_step = plan['steps'].find { |step| step['run'] == 'python3 scripts/release_plan.py' }
+    assert_equal '${{ github.token }}', source_step['env']['GITHUB_TOKEN']
     package_step = plan['steps'].find { |step| step['name'] == 'Check release tags through GitHub Packages' }
     assert_equal '${{ github.token }}', package_step['env']['GH_TOKEN']
     refute_match(/docker\s+login/, ReleaseWorkflowLint.strings(plan).join(' '))

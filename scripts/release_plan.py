@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import tomllib
+import urllib.error
 import urllib.request
 
 REQUIRED = {"signed-off", "private material, licences and notices", "lens-cpu"}
@@ -40,6 +41,19 @@ def command(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
+def fetch_checks(url, token):
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "lens-release-plan"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    request = urllib.request.Request(url, headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        authenticated = "yes" if token else "no"
+        raise ValueError(f"GitHub check-runs HTTP {error.code} (authenticated: {authenticated})") from None
+
+
 def main():
     version, publish = os.environ["VERSION"], os.environ["PUBLISH"]
     ref, sha = os.environ["GITHUB_REF"], os.environ["GITHUB_SHA"]
@@ -61,10 +75,7 @@ def main():
     while True:
         url = (f"https://api.github.com/repos/iokaio/munarium-lens/commits/{sha}/"
                f"check-runs?per_page=100&page={page}")
-        request = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
-                                                       "User-Agent": "lens-release-plan"})
-        with urllib.request.urlopen(request, timeout=30) as response:
-            data = json.load(response)
+        data = fetch_checks(url, os.environ.get("GITHUB_TOKEN"))
         pages.append(data)
         if len(data["check_runs"]) < 100:
             break
