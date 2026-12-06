@@ -1,6 +1,6 @@
 # Artifacts and offline serving
 
-Each stage has an immutable manifest. Release images and archives include the
+Each stage has an immutable manifest. Release images include the
 verified models; operators may replace a stage with a read-only verified mount.
 The shipping image pins its base image and runtime dependencies. Lens makes no
 runtime downloads. The 1.5.2 distribution decision supersedes the earlier

@@ -123,7 +123,7 @@ item, body and total-token limits.
 
 ## Offline models and local image builds
 
-Release images and archives include verified models. A source build can use
+Release images include verified models. A source build can use
 operator-provided read-only directories via `LENS_EMBEDDING_ARTIFACTS` and
 `LENS_RERANKING_ARTIFACTS` and the matching `LENS_*_MANIFEST_SHA256` values.
 Each directory must contain the checked-in manifest as `lens-manifest.json` and
