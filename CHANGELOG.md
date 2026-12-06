@@ -1,6 +1,12 @@
 # Changelog
 
-## 1.5.1 — 2026-12-05
+## 1.5.2 — 2026-12-05
+
+- Include verified INT8 models in CPU images and archives, and INT8 and FP16
+  models in CUDA images. Select precision automatically by device.
+- Remove runtime downloads and separate model release assets.
+
+## 1.5.1 â€” 2026-12-05
 
 - Replace the CPU runtime base with a minimal Debian 12 snapshot-based layer
   from `debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e`.

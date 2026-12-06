@@ -25,16 +25,14 @@ authorize the user, collection and tenant placement before dispatch.
 
 ## Model-backed serving
 
-1. Obtain the approved image by digest and each verified profile manifest with
-   its expected digest. Place verified assets in an operator-managed
-   directory outside the repository and mount it read-only at a
-   deployment-specified path such as `/models`.
-2. Configure stage-to-manifest bindings and limits from the exact qualification
-   receipt. Use approved device and runtime versions, service credentials and
-   private connectivity. Disable serving-time egress and model downloads,
-   or, with the opt-in [startup fetch](../../README.md#fetching-at-startup),
-   allow HTTPS egress only to the documented Hugging Face and GitHub download
-   hosts and mount a writable cache volume.
+1. Obtain the approved image by digest or binary archive. Both stages load
+   the baked-in models and verify their pinned manifests at startup. An operator
+   may instead mount a verified directory per stage with `LENS_*_ARTIFACTS`
+   and `LENS_*_MANIFEST_SHA256`.
+2. Configure limits, service credentials and private connectivity. The listener
+   defaults to loopback; containers need `LENS_HOST=0.0.0.0` for forwarded
+   connections. Non-loopback service requires a bearer or the explicit local
+   development override. Lens makes no runtime downloads.
 3. Check liveness, then require readiness evidence for the intended stage,
    exact served identity and successful synthetic profile probe before adding
    the worker to routing. `GET /readyz` returns HTTP 200 only when every
