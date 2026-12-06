@@ -21,21 +21,16 @@ use tokio::net::TcpListener;
 mod admission;
 mod backend;
 mod config;
-#[cfg(feature = "fetch")]
-pub mod fetch;
 #[cfg(feature = "gte")]
 mod gte;
-#[cfg(any(feature = "gte", feature = "fetch"))]
+#[cfg(feature = "gte")]
 mod manifest;
 mod reference;
 mod service_auth;
 
 use admission::Admission;
 use backend::{BackendError, EmbeddingBackend, RerankHit, RerankingBackend, ServedIdentity};
-pub use config::{
-    Config, ConfigError, DEFAULT_FILE_TIMEOUT, Device, FetchProxy, Limits, ModelCache,
-    StageArtifacts, StageBackend, StageBundle, valid_bundle_name, valid_revision,
-};
+pub use config::{Config, ConfigError, Device, Limits, StageArtifacts, StageBackend};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -148,126 +143,25 @@ fn load_failed(stage: &str, error: manifest::ArtifactError) {
     eprintln!("Lens {stage} stage did not load: {error}");
 }
 
-/// Whether a load failure means the local bundle is missing or damaged,
-/// so a configured startup fetch can repair it.
-#[cfg(all(feature = "gte", feature = "fetch"))]
-fn refetchable(error: manifest::ArtifactError) -> bool {
-    use manifest::ArtifactError as E;
-    matches!(
-        error,
-        E::ManifestUnreadable
-            | E::ManifestDigestMismatch
-            | E::FileUnreadable
-            | E::FileDigestMismatch
-    )
-}
-
-/// Load a model-backed stage. With a configured bundle whose local copy is
-/// missing or damaged, fetch it first; the fetched directory then passes the
-/// same verification as an operator-supplied one. Runs only at startup.
-#[cfg(feature = "gte")]
-fn load_stage<T>(
-    stage: &str,
-    config: &Config,
-    bundle: Option<&StageBundle>,
-    artifacts: &StageArtifacts,
-    load: impl Fn() -> Result<T, manifest::ArtifactError>,
-) -> Option<T> {
-    let result = load();
-    #[cfg(feature = "fetch")]
-    let result = match (result, bundle, config.model_cache.as_ref()) {
-        (Err(error), Some(bundle), Some(cache)) if refetchable(error) => {
-            eprintln!("Lens {stage} stage: fetching its pinned bundle");
-            let pin = fetch::Pin {
-                bundle: bundle.bundle.clone(),
-                revision: bundle.revision.clone(),
-                manifest_sha256: artifacts.manifest_sha256,
-            };
-            match fetch::fetch_bundle(
-                &cache.directory,
-                &pin,
-                cache.file_timeout,
-                cache.proxy.as_ref(),
-            ) {
-                Ok(_) => load(),
-                Err(error) => {
-                    eprintln!("Lens {stage} stage bundle was not fetched: {error}");
-                    return None;
-                }
-            }
-        }
-        (result, _, _) => result,
-    };
-    #[cfg(not(feature = "fetch"))]
-    let _ = (config, bundle, artifacts);
-    result.map_err(|error| load_failed(stage, error)).ok()
-}
-
-#[cfg(feature = "gte")]
-fn select_gte_bundle(
-    embedding: bool,
-    device: Device,
-    requested: &StageBundle,
-    artifacts: &StageArtifacts,
-    cache: &ModelCache,
-) -> Option<(StageBundle, StageArtifacts)> {
-    let cpu = gte::pin(embedding, Device::Cpu);
-    let cuda = gte::pin(embedding, Device::Cuda);
-    let original = if requested.bundle == cpu.0 {
-        cpu
-    } else if requested.bundle == cuda.0 {
-        cuda
-    } else {
-        return None;
-    };
-    if requested.revision != original.2 || artifacts.manifest_sha256 != manifest::sha256(original.1)
-    {
-        return None;
-    }
-    let selected = gte::pin(embedding, device);
-    Some((
-        StageBundle {
-            bundle: selected.0.to_owned(),
-            revision: selected.2.to_owned(),
-        },
-        StageArtifacts {
-            directory: cache.directory.join(selected.0),
-            manifest_sha256: manifest::sha256(selected.1),
-        },
-    ))
-}
-
-#[cfg(feature = "gte")]
-fn mounted_precision_matches(embedding: bool, device: Device, digest: &[u8; 32]) -> bool {
-    *digest == manifest::sha256(gte::pin(embedding, device).1)
-}
-
 #[cfg(feature = "gte")]
 fn load_gte(config: &Config, embedding: bool, device: Device) -> Option<Arc<gte::Gte>> {
-    let (stage, artifacts, bundle) = if embedding {
-        (
-            "embedding",
-            config.embedding_artifacts.as_ref()?,
-            config.embedding_bundle.as_ref(),
-        )
+    let (stage, override_artifacts) = if embedding {
+        ("embedding", config.embedding_artifacts.as_ref())
     } else {
-        (
-            "reranking",
-            config.reranking_artifacts.as_ref()?,
-            config.reranking_bundle.as_ref(),
-        )
+        ("reranking", config.reranking_artifacts.as_ref())
     };
-    // A configured gte bundle identifies a model family. Resolve its pinned
-    // precision before attempting any local load or network fetch.
-    let mut selected_artifacts = artifacts.clone();
-    let mut selected_bundle = bundle.cloned();
-    if let Some(requested) = bundle {
-        let cache = config.model_cache.as_ref()?;
-        let (bundle, artifacts) =
-            select_gte_bundle(embedding, device, requested, artifacts, cache)?;
-        selected_artifacts = artifacts;
-        selected_bundle = Some(bundle);
-    } else if !mounted_precision_matches(embedding, device, &artifacts.manifest_sha256) {
+    let pin = gte::pin(embedding, device);
+    let bundled;
+    let artifacts = if let Some(artifacts) = override_artifacts {
+        artifacts
+    } else {
+        bundled = StageArtifacts {
+            directory: config.bundled_models.as_ref()?.join(pin.0),
+            manifest_sha256: manifest::sha256(pin.1),
+        };
+        &bundled
+    };
+    if artifacts.manifest_sha256 != manifest::sha256(pin.1) {
         let (device_name, precision) = if device == Device::Cpu {
             ("cpu", "int8")
         } else {
@@ -276,21 +170,15 @@ fn load_gte(config: &Config, embedding: bool, device: Device) -> Option<Arc<gte:
         eprintln!("Lens {stage} stage: {device_name} requires {precision} artifacts");
         return None;
     }
-    let model = load_stage(
-        stage,
-        config,
-        selected_bundle.as_ref(),
-        &selected_artifacts,
-        || {
-            gte::Gte::load(
-                &selected_artifacts.directory,
-                &selected_artifacts.manifest_sha256,
-                config.limits.max_input_tokens,
-                embedding,
-                device,
-            )
-        },
-    )?;
+    let model = gte::Gte::load(
+        &artifacts.directory,
+        &artifacts.manifest_sha256,
+        config.limits.max_input_tokens,
+        embedding,
+        device,
+    )
+    .map_err(|error| load_failed(stage, error))
+    .ok()?;
     eprintln!(
         "Lens {stage} precision: {}",
         if device == Device::Cpu { "int8" } else { "f16" }
@@ -925,189 +813,6 @@ mod tests {
         let (status, _, body) = parts(ready(State(faulty(2, 0.5, 1))).await).await;
         assert_eq!(status, StatusCode::OK);
         assert!(body.contains(&format!(r#""manifest_sha256":"{}""#, "ab".repeat(32))));
-    }
-
-    #[cfg(all(feature = "gte", feature = "fetch"))]
-    fn gte_config(
-        artifacts: StageArtifacts,
-        bundle: Option<StageBundle>,
-        cache: Option<&std::path::Path>,
-    ) -> Config {
-        Config {
-            embedding: StageBackend::Gte,
-            embedding_artifacts: Some(artifacts),
-            embedding_bundle: bundle,
-            model_cache: cache.map(|directory| ModelCache {
-                directory: directory.to_owned(),
-                file_timeout: Duration::from_secs(30),
-                proxy: None,
-            }),
-            ..Config::default()
-        }
-    }
-
-    #[cfg(all(feature = "gte", feature = "fetch"))]
-    #[test]
-    fn without_bundle_settings_startup_makes_no_connection() {
-        use crate::fetch::tests::{Reply, TestServer, UseEndpoints, requests};
-        let (hf, gh) = (TestServer::start(), TestServer::start());
-        hf.route("/", Reply::Status(200));
-        let _endpoints = UseEndpoints::new(
-            format!("{}/hf", hf.origin()),
-            format!("{}/gh/", gh.origin()),
-        );
-        let missing = std::env::temp_dir().join("munarium-lens-test-missing-artifacts");
-        let config = gte_config(
-            StageArtifacts {
-                directory: missing,
-                manifest_sha256: [7; 32],
-            },
-            None,
-            None,
-        );
-        let before = requests();
-        let state = AppState::from_config(&config);
-        assert!(matches!(state.embedding, StageState::Failed));
-        assert_eq!(requests(), before);
-        assert!(hf.hits().is_empty() && gh.hits().is_empty());
-    }
-
-    #[cfg(all(feature = "gte", feature = "fetch"))]
-    #[test]
-    fn mismatched_bundle_does_not_fetch() {
-        use crate::fetch::tests::{BUNDLE, REVISION, TestServer, UseEndpoints};
-        use crate::manifest::tests::Scratch;
-        let (hf, gh) = (TestServer::start(), TestServer::start());
-        let _endpoints = UseEndpoints::new(
-            format!("{}/hf", hf.origin()),
-            format!("{}/gh/", gh.origin()),
-        );
-        let cache = Scratch::new();
-        let config = gte_config(
-            StageArtifacts {
-                directory: cache.0.join(BUNDLE),
-                manifest_sha256: [7; 32],
-            },
-            Some(StageBundle {
-                bundle: BUNDLE.to_owned(),
-                revision: REVISION.to_owned(),
-            }),
-            Some(&cache.0),
-        );
-        let state = AppState::from_config(&config);
-        assert!(matches!(state.embedding, StageState::Failed));
-        assert!(hf.hits().is_empty() && gh.hits().is_empty());
-    }
-
-    #[cfg(feature = "gte")]
-    #[test]
-    fn device_selection_resolves_the_matching_verified_bundle() {
-        for embedding in [true, false] {
-            let original = gte::pin(embedding, Device::Cuda);
-            let request = StageBundle {
-                bundle: original.0.into(),
-                revision: original.2.into(),
-            };
-            let artifacts = StageArtifacts {
-                directory: "unused".into(),
-                manifest_sha256: manifest::sha256(original.1),
-            };
-            let cache = ModelCache {
-                directory: "cache".into(),
-                file_timeout: Duration::from_secs(1),
-                proxy: None,
-            };
-            for device in [Device::Cpu, Device::Cuda] {
-                let expected = gte::pin(embedding, device);
-                let (bundle, resolved) =
-                    select_gte_bundle(embedding, device, &request, &artifacts, &cache).unwrap();
-                assert_eq!(bundle.bundle, expected.0);
-                assert_eq!(resolved.manifest_sha256, manifest::sha256(expected.1));
-                assert_eq!(resolved.directory, cache.directory.join(expected.0));
-            }
-            let bad = StageArtifacts {
-                manifest_sha256: [0; 32],
-                ..artifacts
-            };
-            assert!(select_gte_bundle(embedding, Device::Cpu, &request, &bad, &cache).is_none());
-        }
-    }
-
-    #[cfg(all(feature = "gte", feature = "fetch"))]
-    #[tokio::test]
-    async fn a_stage_with_a_bundle_fetches_at_startup_and_stays_failed_until_verified() {
-        use crate::fetch::tests::{
-            BUNDLE, Bundle, REVISION, TestServer, UseEndpoints, hf_path, serve_hf,
-        };
-        use crate::manifest::tests::Scratch;
-        let bundle = Bundle::new(&[
-            ("config.json", b"{}"),
-            ("tokenizer.json", b"{}"),
-            ("model.onnx", b"not weights"),
-        ]);
-        let pin = bundle.pin();
-        let (hf, gh) = (TestServer::start(), TestServer::start());
-        let _endpoints = UseEndpoints::new(
-            format!("{}/hf", hf.origin()),
-            format!("{}/gh/", gh.origin()),
-        );
-        let cache = Scratch::new();
-        let stage_bundle = StageBundle {
-            bundle: BUNDLE.to_owned(),
-            revision: REVISION.to_owned(),
-        };
-        let artifacts = StageArtifacts {
-            directory: cache.0.join(BUNDLE),
-            manifest_sha256: pin.manifest_sha256,
-        };
-        let config = gte_config(artifacts, Some(stage_bundle), Some(&cache.0));
-        let load = || {
-            let artifacts = config.embedding_artifacts.as_ref().unwrap();
-            load_stage::<()>(
-                "embedding",
-                &config,
-                config.embedding_bundle.as_ref(),
-                artifacts,
-                || {
-                    if artifacts.directory.join("model.onnx").exists() {
-                        Err(manifest::ArtifactError::LoadFailed)
-                    } else {
-                        Err(manifest::ArtifactError::ManifestUnreadable)
-                    }
-                },
-            )
-        };
-        // A missing source leaves the stage failed. A fetched synthetic bundle
-        // is verified, but its mock model still fails to load.
-        assert!(load().is_none());
-        let state = Arc::new(AppState::from_config(&config));
-        let (status, _, _) = parts(ready(State(state)).await).await;
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        serve_hf(&hf, &bundle);
-        assert!(load().is_none());
-        assert!(hf.hits().contains(&hf_path("model.onnx")));
-        assert_eq!(
-            std::fs::read(cache.0.join(BUNDLE).join("model.onnx")).unwrap(),
-            b"not weights"
-        );
-        assert!(
-            gh.hits()
-                .iter()
-                .all(|hit| hit.contains("lens-manifest.json"))
-        );
-    }
-
-    #[cfg(feature = "gte")]
-    #[test]
-    fn mounted_precision_must_match_resolved_device() {
-        for embedding in [true, false] {
-            let int8 = manifest::sha256(gte::pin(embedding, Device::Cpu).1);
-            let f16 = manifest::sha256(gte::pin(embedding, Device::Cuda).1);
-            assert!(mounted_precision_matches(embedding, Device::Cpu, &int8));
-            assert!(mounted_precision_matches(embedding, Device::Cuda, &f16));
-            assert!(!mounted_precision_matches(embedding, Device::Cuda, &int8));
-            assert!(!mounted_precision_matches(embedding, Device::Cpu, &f16));
-        }
     }
 
     #[tokio::test]
