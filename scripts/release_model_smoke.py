@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Exercise real INT8 models in an archive or a running container."""
+"""Exercise real models in a binary or a running container."""
 import argparse
 import json
 import math

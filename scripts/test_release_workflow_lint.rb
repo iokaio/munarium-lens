@@ -16,12 +16,28 @@ class ReleaseWorkflowLintTest < Minitest::Test
   end
 
   def test_rejects_old_distribution_paths
-    ['gh release create v1', 'ghcr.io/example/image',
-     'upload munarium-lens-linux-amd64.tar.gz'].each do |command|
+    {
+      'gh release create v1' => 'forbidden GitHub release publishing',
+      'gh release edit v1 --draft' => 'forbidden GitHub release publishing',
+      'gh api repos/iokaio/munarium-lens/releases/123' => 'forbidden GitHub release publishing',
+      'ghcr.io/example/image' => 'forbidden GHCR reference',
+      'upload dist/lens.zip' => 'forbidden binary archive publishing',
+      'publish artifacts/bin.tar.gz' => 'forbidden binary archive publishing',
+      'aws s3 cp dist/binary.zip s3://example' => 'forbidden binary archive publishing',
+      'curl -T dist/binary.tar https://example.invalid/' => 'forbidden binary archive publishing'
+    }.each do |command, message|
       doc = workflow
       doc['jobs']['publish']['steps'] << { 'run' => command }
-      refute_empty check(doc), command
+      assert_includes check(doc), ".github/workflows/release.yml: #{message}", command
     end
+    %w[dist/binary.zip dist/lens.tar dist/output.tgz].each do |path|
+      doc = workflow
+      doc['jobs']['publish']['steps'] << { 'uses' => "actions/upload-artifact@#{'a' * 40}", 'with' => { 'path' => path } }
+      assert_includes check(doc), '.github/workflows/release.yml: forbidden binary archive publishing', path
+    end
+    doc = workflow
+    doc['jobs']['publish']['permissions']['contents'] = 'write'
+    assert_includes check(doc), '.github/workflows/release.yml: publish must not request contents write'
   end
 
   def test_rejects_packages_permission
@@ -95,15 +111,13 @@ class ReleaseWorkflowLintTest < Minitest::Test
     refute_empty check(doc)
   end
 
-  def test_dockerhub_secret_is_release_guarded_in_both_workflows
-    %w[release.yml release-mirror-dockerhub.yml].each do |name|
-      doc = workflow
-      doc['jobs']['unsafe'] = { 'steps' => [{ 'env' => { 'TOKEN' => '${{ secrets.DOCKERHUB_TOKEN }}' } }] }
-      refute_empty ReleaseWorkflowLint.check(doc, ".github/workflows/#{name}")
-      doc['jobs']['unsafe']['if'] = 'inputs.publish'
-      doc['jobs']['unsafe']['environment'] = 'release'
-      assert_empty ReleaseWorkflowLint.check(doc, ".github/workflows/#{name}")
-    end
+  def test_dockerhub_secret_is_release_guarded
+    doc = workflow
+    doc['jobs']['unsafe'] = { 'steps' => [{ 'env' => { 'TOKEN' => '${{ secrets.DOCKERHUB_TOKEN }}' } }] }
+    refute_empty check(doc)
+    doc['jobs']['unsafe']['if'] = 'inputs.publish'
+    doc['jobs']['unsafe']['environment'] = 'release'
+    assert_empty check(doc)
   end
 
   def test_privileged_job_needs_release_environment

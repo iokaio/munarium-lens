@@ -3,7 +3,7 @@
 
 Lens releases are Docker Hub images for Linux amd64 and arm64 (CPU), and Linux amd64 (`-cuda`). The CPU image includes verified INT8 models; the CUDA image includes INT8 and FP16. Lens makes no serving-time downloads. Production qualification remains a separate maintainer decision. The crate is not published.
 
-Versions 1.5.1 and 1.5.2 were also published privately to GHCR and as draft GitHub releases. Those drafts have been removed. Their Git tags remain.
+Versions 1.5.1 and 1.5.2, including their CUDA variants, are on Docker Hub with signatures but without SBOM or release-evidence attestations. Attestations start with the next release. Their GitHub release drafts were deleted and their Git tags remain. Earlier GHCR copies remain private; the maintainer will delete them.
 
 The Docker Hub short description is: **Self-hosted semantic retrieval and reranking for Munarium Server.** The full repository README is [DOCKERHUB.md](../../DOCKERHUB.md).
 
@@ -33,9 +33,14 @@ IMAGE=docker.io/iokaio/munarium-lens@sha256:REPLACE_WITH_DIGEST
 IDENTITY=https://github.com/iokaio/munarium-lens/.github/workflows/release.yml@refs/heads/main
 ISSUER=https://token.actions.githubusercontent.com
 cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
+```
+
+For releases starting with the next release, verify and retrieve the attestations:
+
+```sh
 cosign verify-attestation --type cyclonedx --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
 cosign verify-attestation --type https://ioka.io/munarium-lens/release-evidence/v1 --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
 cosign download attestation "$IMAGE"
 ```
 
-Use `verify-attestation` to authenticate a predicate before relying on it; `download attestation` retrieves the attached envelopes. Configure authenticated transport and model overrides as described in the [serving guide](../ops/serving.md) and [local guide](local-development.md).
+For releases starting with the next release, use `verify-attestation` to authenticate a predicate before relying on it; `download attestation` retrieves the attached envelopes. Configure authenticated transport and model overrides as described in the [serving guide](../ops/serving.md) and [local guide](local-development.md).

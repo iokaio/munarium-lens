@@ -25,7 +25,7 @@ and [Alibaba-NLP/gte-reranker-modernbert-base](https://huggingface.co/Alibaba-NL
 are attributed to Alibaba-NLP. Both cards declare Apache-2.0; neither
 upstream repository contains a LICENSE file. The [Apache-2.0 license](LICENSE)
 is included here. Training-data provenance review remains pending, with the
-maintainer's acceptance of shipping before it. The repository contains no weights. Release images and archives redistribute
+maintainer's acceptance of shipping before it. The repository contains no weights. Release images redistribute
 the Alibaba-NLP weights and tokenizers and carry this attribution and the
 Apache-2.0 licence text.
 

@@ -25,13 +25,18 @@ To override baked models, mount a read-only directory for each stage and set `LE
 
 ## Verify images and evidence
 
-Resolve the tag to a digest and verify the digest using cosign and the release workflow identity:
+Verify the published 1.5.2 image using cosign and the release workflow identity:
 
 ```sh
-IMAGE=docker.io/iokaio/munarium-lens@sha256:REPLACE_WITH_DIGEST
 IDENTITY=https://github.com/iokaio/munarium-lens/.github/workflows/release.yml@refs/heads/main
 ISSUER=https://token.actions.githubusercontent.com
-cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
+cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" docker.io/iokaio/munarium-lens:1.5.2
+```
+
+Versions 1.5.1 and 1.5.2, including their CUDA variants, are signed but do not have SBOM or release-evidence attestations. Attestations start with the next release. Replace `<version>` below with that release's tag and verify its predicates:
+
+```sh
+IMAGE='docker.io/iokaio/munarium-lens:<version>'
 cosign verify-attestation --type cyclonedx --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
 cosign verify-attestation --type https://ioka.io/munarium-lens/release-evidence/v1 --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
 cosign download attestation "$IMAGE"
@@ -41,4 +46,4 @@ The signed attestations contain the CycloneDX SBOM and release evidence. See the
 
 ## Server compatibility
 
-Embedding support requires Munarium Server 1.5.2 or later; reranking requires Server 1.5.1 or later. Configure and enroll Lens using the [Server Lens guide](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/lens.md). See the [Lens repository](https://github.com/iokaio/munarium-lens), [design](https://github.com/iokaio/munarium-lens/blob/main/docs/design-plan.md), and [security policy](https://github.com/iokaio/munarium-lens/blob/main/SECURITY.md).
+Embedding support requires Munarium Server 1.5.2 or later; reranking requires Server 1.5.1 or later. See [Using Lens with Munarium Server](https://github.com/iokaio/munarium-lens/blob/main/README.md#using-lens-with-munarium-server) and configure and enroll Lens using the [Server Lens guide](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/lens.md). See the [Lens repository](https://github.com/iokaio/munarium-lens), [design](https://github.com/iokaio/munarium-lens/blob/main/docs/design-plan.md), and [security policy](https://github.com/iokaio/munarium-lens/blob/main/SECURITY.md).

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Distribute releases only as signed Docker Hub images, with SBOM and release evidence attestations. Versions 1.5.1 and 1.5.2 were also published to GHCR privately and as draft GitHub releases; the drafts have been removed.
+- Distribute releases only as signed Docker Hub images; SBOM and release evidence attestations start with the next release. Versions 1.5.1 and 1.5.2, including CUDA variants, are signed on Docker Hub without attestations. Their GitHub release drafts were deleted; earlier GHCR copies remain private for the maintainer to delete.
 
 ## 1.5.2 — 2026-12-05
 
