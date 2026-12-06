@@ -5,7 +5,7 @@ module ReleaseWorkflowLint
   PIN = /\A[^\s@]+@[0-9a-f]{40}\z/
   PUBLISH = /\Ainputs\.publish\z/
   SECRET = /\bsecrets\s*(?:\.\s*([a-zA-Z_][a-zA-Z0-9_]*)|\[\s*([^\]]+)\s*\])/i
-  UNSAFE_EXPRESSION = /\$\{\{(?:(?!\}\}).)*(?:\binputs\b|\bgithub\s*(?:\.\s*event\b|\[\s*['"]event['"])|\btoJSON\s*\()(?:(?!\}\}).)*\}\}/im
+  UNSAFE_EXPRESSION = /\$\{\{(?:(?!\}\}).)*(?:\binputs\b|\bsecrets\b|\bvars\b|\bgithub\s*(?:\.\s*event\b|\[\s*['"]event['"])|\btoJSON\s*\()(?:(?!\}\}).)*\}\}/im
 
   def self.publish_guard?(condition)
     return false unless condition.is_a?(String)

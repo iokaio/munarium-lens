@@ -481,13 +481,20 @@ jobs:
           REVISION: ${{ needs.plan.outputs.sha }}
           DIGEST: ${{ needs.assemble.outputs.digest }}
           CUDA_DIGEST: ${{ needs.assemble.outputs.cuda_digest }}
+          DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
         run: |
           set -euo pipefail
           sudo apt-get update
           sudo apt-get install -y skopeo
           printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login docker.io -u "$DOCKERHUB_USERNAME" --password-stdin
+          bash scripts/install_release_crane.sh
+          export PATH="$RUNNER_TEMP:$PATH"
           python3 scripts/release_registry.py publish --version "$VERSION" --revision "$REVISION" --digest "$DIGEST"
           python3 scripts/release_registry.py publish --version "$VERSION" --revision "$REVISION" --digest "$CUDA_DIGEST" --variant cuda
+          python3 scripts/release_dockerhub.py --version "$VERSION" --revision "$REVISION" --digest "$DIGEST"
+          python3 scripts/release_dockerhub.py --version "$VERSION" --revision "$REVISION" --digest "$CUDA_DIGEST" --variant cuda
           for asset in dist/munarium-lens-linux-*.tar.gz dist/munarium-lens-windows-amd64.zip "$RUNNER_TEMP"/lens-model-assets/model-*.tar.gz; do
             cosign sign-blob --yes --bundle "$asset.sigstore.json" "$asset"
           done
@@ -576,6 +583,62 @@ jobs:
           docker pull "$image"
           docker run -d --name lens-cuda-pulled --network host -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 "$image"
           trap 'docker rm -f lens-cuda-pulled >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null
+
+  verify-dockerhub:
+    if: inputs.publish
+    needs: [publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
+        with:
+          cosign-release: v2.6.0
+      - name: Verify and run the anonymously pulled image
+        env:
+          DIGEST: ${{ needs.publish.outputs.digest }}
+        run: |
+          set -euo pipefail
+          image="docker.io/iokaio/munarium-lens@$DIGEST"
+          cosign verify --certificate-identity 'https://github.com/iokaio/munarium-lens/.github/workflows/release.yml@refs/heads/main' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' "$image"
+          docker pull "$image"
+          docker run -d --name lens-hub-pulled --network host -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 "$image"
+          trap 'docker rm -f lens-hub-pulled >/dev/null 2>&1 || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null
+
+  verify-dockerhub-cuda:
+    if: inputs.publish
+    needs: [publish]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: sigstore/cosign-installer@d7543c93d881b35a8faa02e8e3605f69b7a1ce62 # v3.10.0
+        with:
+          cosign-release: v2.6.0
+      - name: Verify and run the anonymously pulled CUDA image
+        env:
+          DIGEST: ${{ needs.publish.outputs.cuda_digest }}
+        run: |
+          set -euo pipefail
+          image="docker.io/iokaio/munarium-lens@$DIGEST"
+          cosign verify --certificate-identity 'https://github.com/iokaio/munarium-lens/.github/workflows/release.yml@refs/heads/main' --certificate-oidc-issuer 'https://token.actions.githubusercontent.com' "$image"
+          docker pull "$image"
+          docker run -d --name lens-hub-cuda --network host -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 "$image"
+          trap 'docker rm -f lens-hub-cuda >/dev/null 2>&1 || true' EXIT
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null; then break; fi
             sleep 1
