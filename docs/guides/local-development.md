@@ -52,13 +52,13 @@ curl -s -H "Content-Type: application/json" --data-binary @tests/fixtures/refere
 Readiness returns HTTP 200 with each stage's served model, `"backend":"reference"`,
 `"retrieval_model":false`, the embedding dimension and the request limits.
 The rerank fixture returns `{"model":"lens-reference/rerank-v1","results":[{"index":1,"relevance_score":0.6},{"index":0,"relevance_score":0.0}],"usage":{"prompt_tokens":18,"total_tokens":18}}`.
-The [endpoint profile](../design/endpoint-profile.md#lens-1-implemented-profile-clarifications-proposed)
+The [endpoint profile](../reference/endpoint-profile.md#lens-1-implemented-profile-clarifications-proposed)
 lists every refusal code and the order of checks.
 
 | Variable | Default | Meaning |
 |---|---|---|
 | `LENS_HOST`, `LENS_PORT` | `127.0.0.1`, `8787` | Listener address. A non-loopback host needs the service bearer or the development override. |
-| `LENS_SERVICE_BEARER_FILE` | unset | Path to the pool credential, 64 lowercase hexadecimal characters with an optional final newline. Protects inference, discovery and readiness. [Service authentication](../ops/serving.md#service-authentication) |
+| `LENS_SERVICE_BEARER_FILE` | unset | Path to the pool credential, 64 lowercase hexadecimal characters with an optional final newline. Protects inference, discovery and readiness. [Service authentication](../operations/serving.md#service-authentication) |
 | `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK` | `0` | `1` permits an unauthenticated non-loopback listener for an isolated container network. A configured service bearer still applies. |
 | `LENS_DEVICE` | `auto` | `auto`, `cpu`, or `cuda`. Auto selects CUDA only after its provider and startup probe succeed, otherwise CPU. CPU uses INT8; CUDA requires FP16 and never falls back when explicitly requested. CUDA is not yet qualified. |
 | `LENS_EMBEDDING_BACKEND`, `LENS_RERANKING_BACKEND` | `disabled` | `disabled`, `reference`, or `gte`. |

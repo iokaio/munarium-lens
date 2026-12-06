@@ -50,4 +50,4 @@ cosign verify-attestation --type https://ioka.io/munarium-lens/release-evidence/
 cosign download attestation "$IMAGE"
 ```
 
-For releases starting with the next release, use `verify-attestation` to authenticate a predicate before relying on it; `download attestation` retrieves the attached envelopes. Configure authenticated transport and model overrides as described in the [serving guide](../ops/serving.md) and [local guide](local-development.md).
+For releases starting with the next release, use `verify-attestation` to authenticate a predicate before relying on it; `download attestation` retrieves the attached envelopes. Configure authenticated transport and model overrides as described in the [serving guide](../operations/serving.md) and [local guide](local-development.md).

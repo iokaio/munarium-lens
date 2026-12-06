@@ -2,7 +2,7 @@
 
 This public Apache-2.0 repository owns the optional Lens inference endpoint.
 Read [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) and the
-[design plan](docs/design-plan.md) before editing. Keep this file and
+[design plan](docs/design/design-plan.md) before editing. Keep this file and
 `CLAUDE.md` identical.
 
 - Confirm the repository, branch, remote and working-tree status. Preserve

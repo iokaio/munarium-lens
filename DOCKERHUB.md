@@ -19,7 +19,7 @@ For the CUDA image use the `1.5.2-cuda` tag and add `--gpus all`. `LENS_DEVICE=a
 
 ## Service configuration
 
-Lens listens on `127.0.0.1:8787` by default. A container accepting forwarded traffic needs `LENS_HOST=0.0.0.0`. For service use, mount a pool credential read-only and set `LENS_SERVICE_BEARER_FILE` to its path. The file contains 32 random bytes encoded as 64 lowercase hexadecimal characters. Configure Server with the same credential. Use a private network and terminate TLS before traffic crosses that network boundary. See the [serving guide](https://github.com/iokaio/munarium-lens/blob/main/docs/ops/serving.md).
+Lens listens on `127.0.0.1:8787` by default. A container accepting forwarded traffic needs `LENS_HOST=0.0.0.0`. For service use, mount a pool credential read-only and set `LENS_SERVICE_BEARER_FILE` to its path. The file contains 32 random bytes encoded as 64 lowercase hexadecimal characters. Configure Server with the same credential. Use a private network and terminate TLS before traffic crosses that network boundary. See the [serving guide](https://github.com/iokaio/munarium-lens/blob/main/docs/operations/serving.md).
 
 To override baked models, mount a read-only directory for each stage and set `LENS_EMBEDDING_ARTIFACTS` and `LENS_RERANKING_ARTIFACTS` along with their respective `LENS_EMBEDDING_MANIFEST_SHA256` and `LENS_RERANKING_MANIFEST_SHA256` values. The selected directories and pinned manifests must match the resolved device: INT8 for CPU, FP16 for CUDA. See the [model and configuration guide](https://github.com/iokaio/munarium-lens/blob/main/docs/guides/local-development.md).
 
@@ -53,4 +53,4 @@ The signed attestations contain the CycloneDX SBOM and release evidence. See the
 
 ## Server compatibility
 
-Embedding support requires Munarium Server 1.5.2 or later; reranking requires Server 1.5.1 or later. See [Lens README](https://github.com/iokaio/munarium-lens/blob/main/README.md) and configure and enroll Lens using the [Server Lens guide](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/lens.md). See the [Lens repository](https://github.com/iokaio/munarium-lens), [design](https://github.com/iokaio/munarium-lens/blob/main/docs/design-plan.md), and [security policy](https://github.com/iokaio/munarium-lens/blob/main/SECURITY.md).
+Embedding support requires Munarium Server 1.5.2 or later; reranking requires Server 1.5.1 or later. See [Lens README](https://github.com/iokaio/munarium-lens/blob/main/README.md) and configure and enroll Lens using the [Server Lens guide](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/lens.md). See the [Lens repository](https://github.com/iokaio/munarium-lens), [design](https://github.com/iokaio/munarium-lens/blob/main/docs/design/design-plan.md), and [security policy](https://github.com/iokaio/munarium-lens/blob/main/SECURITY.md).
