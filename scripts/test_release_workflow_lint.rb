@@ -20,6 +20,8 @@ class ReleaseWorkflowLintTest < Minitest::Test
       'gh release create v1' => 'forbidden GitHub release publishing',
       'gh release edit v1 --draft' => 'forbidden GitHub release publishing',
       'gh api repos/iokaio/munarium-lens/releases/123' => 'forbidden GitHub release publishing',
+      'curl -X POST https://api.github.com/repos/example/project/releases' => 'forbidden GitHub release publishing',
+      'curl --upload-file dist/payload.bin https://uploads.github.com/repos/example/project/releases/1/assets' => 'forbidden GitHub release publishing',
       'ghcr.io/example/image' => 'forbidden GHCR reference',
       'upload dist/lens.zip' => 'forbidden binary archive publishing',
       'publish artifacts/bin.tar.gz' => 'forbidden binary archive publishing',
@@ -38,6 +40,14 @@ class ReleaseWorkflowLintTest < Minitest::Test
     doc = workflow
     doc['jobs']['publish']['permissions']['contents'] = 'write'
     assert_includes check(doc), '.github/workflows/release.yml: publish must not request contents write'
+  end
+
+  def test_docker_push_is_not_binary_archive_publishing
+    doc = workflow
+    doc['jobs']['publish']['steps'] << { 'run' => 'docker push docker.io/example/image:build.tar' }
+    assert_empty check(doc)
+    doc['jobs']['publish']['steps'][1]['run'] = 'curl https://api.github.com/repos/example/project/releases'
+    assert_empty check(doc)
   end
 
   def test_rejects_packages_permission

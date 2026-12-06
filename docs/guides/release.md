@@ -26,13 +26,20 @@ The plan reads Docker Hub tags anonymously. Before promotion the workflow compar
 
 ## Verify an image
 
-Resolve the chosen tag to a digest and verify that digest with cosign:
+Resolve the chosen tag to a digest and verify it with cosign. The `release.yml` identity applies from version 1.5.2 onward:
 
 ```sh
 IMAGE=docker.io/iokaio/munarium-lens@sha256:REPLACE_WITH_DIGEST
 IDENTITY=https://github.com/iokaio/munarium-lens/.github/workflows/release.yml@refs/heads/main
 ISSUER=https://token.actions.githubusercontent.com
 cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
+```
+
+For 1.5.1 and 1.5.1-cuda, use the mirror workflow identity instead:
+
+```sh
+MIRROR_IDENTITY=https://github.com/iokaio/munarium-lens/.github/workflows/release-mirror-dockerhub.yml@refs/heads/main
+cosign verify --certificate-identity "$MIRROR_IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
 ```
 
 For releases starting with the next release, verify and retrieve the attestations:

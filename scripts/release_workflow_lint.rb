@@ -45,7 +45,15 @@ module ReleaseWorkflowLint
       if values.any? { |value| value.match?(%r{gh\s+release\s+(?:create|upload|edit)|gh\s+api\b[^\n]*\breleases\b|release_github\.py|(?:softprops|ncipollo|actions)/[^\s]*release}i) }
         errors << "#{name}: forbidden GitHub release publishing"
       end
-      if values.any? { |value| value.match?(%r{(?:\b(?:upload|publish|push|scp|rsync)\b|\baws\s+s3\s+cp\b|\bcurl\b[^\n]*(?:--upload-file|\s-T))[^\n]*\.(?:tar(?:\.gz|\.bz2|\.xz|\.zst)?|tgz|zip)\b|release_zip\.py}i) }
+      if values.any? do |value|
+        value.lines.any? do |line|
+          line.match?(%r{\bcurl\b}i) && line.match?(%r{/releases(?:/|\b)}i) &&
+            line.match?(%r{(?:-X\s*(?:POST|PUT|PATCH)|--request(?:=|\s+)(?:POST|PUT|PATCH)|--upload-file|\s-T\s|--data(?:-binary|-raw)?(?:=|\s)|\s-d\s)}i)
+        end
+      end
+        errors << "#{name}: forbidden GitHub release publishing"
+      end
+      if values.any? { |value| value.gsub(/\bdocker\s+push\b/i, 'docker image_push').match?(%r{(?:\b(?:upload|publish|push|scp|rsync)\b|\baws\s+s3\s+cp\b|\bcurl\b[^\n]*(?:--upload-file|\s-T))[^\n]*\.(?:tar(?:\.gz|\.bz2|\.xz|\.zst)?|tgz|zip)\b|release_zip\.py}i) }
         errors << "#{name}: forbidden binary archive publishing"
       end
     end
