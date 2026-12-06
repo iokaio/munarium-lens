@@ -1,0 +1,56 @@
+<!-- SPDX-License-Identifier: Apache-2.0
+Self-hosted semantic retrieval and reranking for Munarium Server.
+-->
+# Munarium Lens
+
+Munarium Lens is an optional self-hosted inference endpoint for Munarium Server. It provides embeddings for semantic retrieval and reranking for results already selected by Server. Server controls enrollment, authorization, placement and citation release. Production qualification is pending.
+
+The CPU image supports Linux amd64 and arm64 and includes verified INT8 weights. The `-cuda` image supports Linux amd64 and includes FP16 and INT8 weights. Lens verifies model files at startup and makes no serving-time downloads.
+
+## Quick start
+
+Run a local CPU service (the unauthenticated override is only for isolated development):
+
+```sh
+docker run --rm -p 127.0.0.1:8787:8787 -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 docker.io/iokaio/munarium-lens:1.5.2
+```
+
+For the CUDA image use the `1.5.2-cuda` tag and add `--gpus all`. `LENS_DEVICE=auto` selects CUDA after its provider and startup probe succeed, otherwise CPU. Set `LENS_DEVICE=cpu` to force INT8 CPU or `LENS_DEVICE=cuda` to require FP16 CUDA without fallback. CUDA production qualification remains pending.
+
+## Service configuration
+
+Lens listens on `127.0.0.1:8787` by default. A container accepting forwarded traffic needs `LENS_HOST=0.0.0.0`. For service use, mount a pool credential read-only and set `LENS_SERVICE_BEARER_FILE` to its path. The file contains 32 random bytes encoded as 64 lowercase hexadecimal characters. Configure Server with the same credential. Use a private network and terminate TLS before traffic crosses that network boundary. See the [serving guide](https://github.com/iokaio/munarium-lens/blob/main/docs/ops/serving.md).
+
+To override baked models, mount a read-only directory for each stage and set `LENS_EMBEDDING_ARTIFACTS` and `LENS_RERANKING_ARTIFACTS` along with their respective `LENS_EMBEDDING_MANIFEST_SHA256` and `LENS_RERANKING_MANIFEST_SHA256` values. The selected directories and pinned manifests must match the resolved device: INT8 for CPU, FP16 for CUDA. See the [model and configuration guide](https://github.com/iokaio/munarium-lens/blob/main/docs/guides/local-development.md).
+
+## Verify images and evidence
+
+Verify the published 1.5.2 image using cosign and the release workflow identity:
+
+```sh
+IDENTITY=https://github.com/iokaio/munarium-lens/.github/workflows/release.yml@refs/heads/main
+ISSUER=https://token.actions.githubusercontent.com
+cosign verify --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" docker.io/iokaio/munarium-lens:1.5.2
+```
+
+For `1.5.1` and `1.5.1-cuda`, use the earlier mirror workflow identity instead:
+
+```sh
+MIRROR_IDENTITY=https://github.com/iokaio/munarium-lens/.github/workflows/release-mirror-dockerhub.yml@refs/heads/main
+cosign verify --certificate-identity "$MIRROR_IDENTITY" --certificate-oidc-issuer "$ISSUER" docker.io/iokaio/munarium-lens:1.5.1
+```
+
+The `release.yml` identity applies from 1.5.2 onward. Versions 1.5.1 and 1.5.2, including their CUDA variants, are signed but do not have SBOM or release-evidence attestations. Attestations start with the next release. Replace `<version>` below with that release's tag and verify its predicates:
+
+```sh
+IMAGE='docker.io/iokaio/munarium-lens:<version>'
+cosign verify-attestation --type cyclonedx --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
+cosign verify-attestation --type https://ioka.io/munarium-lens/release-evidence/v1 --certificate-identity "$IDENTITY" --certificate-oidc-issuer "$ISSUER" "$IMAGE"
+cosign download attestation "$IMAGE"
+```
+
+The signed attestations contain the CycloneDX SBOM and release evidence. See the [release guide](https://github.com/iokaio/munarium-lens/blob/main/docs/guides/release.md) for the evidence predicate and release process.
+
+## Server compatibility
+
+Embedding support requires Munarium Server 1.5.2 or later; reranking requires Server 1.5.1 or later. See [Lens README](https://github.com/iokaio/munarium-lens/blob/main/README.md) and configure and enroll Lens using the [Server Lens guide](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/lens.md). See the [Lens repository](https://github.com/iokaio/munarium-lens), [design](https://github.com/iokaio/munarium-lens/blob/main/docs/design-plan.md), and [security policy](https://github.com/iokaio/munarium-lens/blob/main/SECURITY.md).

@@ -25,17 +25,12 @@ For a local-only development service, run the CPU image:
 docker run --rm -p 127.0.0.1:8787:8787 -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 docker.io/iokaio/munarium-lens:1.5.2
 ```
 
-The same tag is available at `ghcr.io/iokaio/munarium-lens:1.5.2`. The Linux
-amd64 `1.5.2-cuda` variant includes FP16 and INT8 models; add `--gpus all` to
+The Linux amd64 `1.5.2-cuda` variant includes FP16 and INT8 models; add `--gpus all` to
 use FP16 on a usable GPU, or omit it for CPU INT8. The unauthenticated override
 above is for local development. For service access, use a service bearer and
 private TLS as described in the [serving guide](docs/ops/serving.md). Containers
 need `LENS_HOST=0.0.0.0` to accept forwarded connections; the host port can
 remain restricted to loopback.
-
-Release archives include INT8 models and ONNX Runtime beside the executable.
-Extract and run `./munarium-lens` (Windows: `munarium-lens.exe`); the default
-listener is `127.0.0.1:8787`.
 
 Lens makes no runtime downloads. Operators may override each stage with a
 read-only directory and pinned manifest digest; see the

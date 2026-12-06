@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Copy certified GHCR images to Docker Hub, sign, and promote their tags."""
+"""Stage, sign, attest and promote certified OCI images on Docker Hub."""
 import argparse
 import json
 import re
@@ -8,11 +8,17 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from release_registry import DIGEST, IDENTITY, ISSUER, REVISION, VERSION, NoRedirect
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
+REVISION = re.compile(r"[0-9a-f]{40}\Z")
+VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
+IDENTITY = 'https://github.com/iokaio/munarium-lens/.github/workflows/release.yml@refs/heads/main'
+ISSUER = 'https://token.actions.githubusercontent.com'
 
-SOURCE = 'ghcr.io/iokaio/munarium-lens'
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
 DESTINATION = 'docker.io/iokaio/munarium-lens'
-MIRROR_IDENTITY = 'https://github.com/iokaio/munarium-lens/.github/workflows/release-mirror-dockerhub.yml@refs/heads/main'
 HUB = 'https://hub.docker.com/v2/namespaces/iokaio/repositories/munarium-lens/tags'
 REGISTRY = 'https://registry-1.docker.io/v2/iokaio/munarium-lens/manifests/'
 AUTH = 'https://auth.docker.io/token?service=registry.docker.io&scope=repository%3Aiokaio%2Fmunarium-lens%3Apull'
@@ -122,34 +128,38 @@ def verify(image, identity, execute=run):
              '--certificate-oidc-issuer', ISSUER, image], stdout=subprocess.DEVNULL)
 
 
-def promote(registry, version, revision, digest, variant, identity, execute=run):
+def stage(registry, version, revision, digest, variant, layout, execute=run):
     check(registry, version, revision, digest, variant)
-    source = SOURCE + '@' + digest
+    target = DESTINATION + '@' + digest
+    # Push the certified layout by digest; no release tags move until all
+    # signatures and predicates have been created and verified.
+    execute(['skopeo', 'copy', '--all', '--preserve-digests',
+             'oci:' + layout + ':release', 'docker://' + target])
+    if resolve(target, execute) != digest:
+        raise ValueError('staged image digest differs from certified digest')
+    execute(['cosign', 'sign', '--yes', target])
+    execute(['cosign', 'attest', '--yes', '--type', 'cyclonedx',
+             '--predicate', 'dist/sbom.cdx.json', target])
+    execute(['cosign', 'attest', '--yes', '--type',
+             'https://ioka.io/munarium-lens/release-evidence/v1',
+             '--predicate', 'dist/release-evidence.json', target])
+    verify(target, IDENTITY, execute)
+    for predicate in ('cyclonedx', 'https://ioka.io/munarium-lens/release-evidence/v1'):
+        execute(['cosign', 'verify-attestation', '--check-claims=true', '--type', predicate,
+                 '--certificate-identity', IDENTITY,
+                 '--certificate-oidc-issuer', ISSUER, target], stdout=subprocess.DEVNULL)
+
+
+def promote(registry, version, revision, digest, variant, execute=run):
+    check(registry, version, revision, digest, variant)
     target = DESTINATION + '@' + digest
     suffix = '-cuda' if variant == 'cuda' else ''
-    sha = 'sha-' + revision + suffix
-    verify(source, IDENTITY, execute)
-    # Stage the manifest by digest without a release tag, then sign it. This
-    # keeps a failed signer from leaving an unsigned public image tag, even
-    # when the push-only token cannot delete tags.
-    execute(['crane', 'copy', source, target])
-    if resolve(target, execute) != digest:
-        raise ValueError('copied image digest differs from certified digest')
-    execute(['cosign', 'sign', '--yes', target])
-    verify(target, identity, execute)
-    check(registry, version, revision, digest, variant)
-    if registry.digest(sha) is None:
-        execute(['crane', 'copy', target, DESTINATION + ':' + sha])
-    if resolve(DESTINATION + ':' + sha, execute) != digest:
-        raise ValueError('revision tag differs from certified digest')
-    execute(['cosign', 'sign', '--yes', target])
-    verify(target, identity, execute)
-    check(registry, version, revision, digest, variant)
-    for tag in (version + suffix, '.'.join(version.split('.')[:2]) + suffix, 'latest' + suffix):
+    for tag in ('sha-' + revision + suffix, version + suffix,
+                '.'.join(version.split('.')[:2]) + suffix, 'latest' + suffix):
         existing = registry.digest(tag)
-        if tag == version + suffix and existing is not None:
+        if tag in ('sha-' + revision + suffix, version + suffix) and existing is not None:
             if existing != digest:
-                raise ValueError('version tag differs from certified digest')
+                raise ValueError('immutable tag differs from certified digest')
         else:
             execute(['crane', 'copy', target, DESTINATION + ':' + tag])
         if resolve(DESTINATION + ':' + tag, execute) != digest:
@@ -158,15 +168,20 @@ def promote(registry, version, revision, digest, variant, identity, execute=run)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('phase', choices=('stage', 'promote'))
     parser.add_argument('--version', required=True)
     parser.add_argument('--revision', required=True)
     parser.add_argument('--digest', required=True)
+    parser.add_argument('--layout')
     parser.add_argument('--variant', choices=('cpu', 'cuda'), default='cpu')
-    parser.add_argument('--identity', choices=('release', 'mirror'), default='release')
     args = parser.parse_args()
-    promote(Hub(), args.version, args.revision, args.digest, args.variant,
-            IDENTITY if args.identity == 'release' else MIRROR_IDENTITY)
-    print('Docker Hub image signed and promoted')
+    if args.phase == 'stage':
+        if not args.layout:
+            parser.error('stage requires --layout')
+        stage(Hub(), args.version, args.revision, args.digest, args.variant, args.layout)
+    else:
+        promote(Hub(), args.version, args.revision, args.digest, args.variant)
+    print('Docker Hub image signed, attested and promoted')
 
 
 if __name__ == '__main__':

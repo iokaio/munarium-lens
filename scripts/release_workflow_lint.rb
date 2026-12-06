@@ -37,6 +37,26 @@ module ReleaseWorkflowLint
         errors << "#{name}: release workflow must only use workflow_dispatch"
       end
     end
+    if release
+      values = strings(document)
+      if values.any? { |value| value.match?(%r{ghcr|github packages}i) }
+        errors << "#{name}: forbidden GHCR reference"
+      end
+      if values.any? { |value| value.match?(%r{gh\s+release\s+(?:create|upload|edit)|gh\s+api\b[^\n]*\breleases\b|release_github\.py|(?:softprops|ncipollo|actions)/[^\s]*release}i) }
+        errors << "#{name}: forbidden GitHub release publishing"
+      end
+      if values.any? do |value|
+        value.lines.any? do |line|
+          line.match?(%r{\bcurl\b}i) && line.match?(%r{/releases(?:/|\b)}i) &&
+            line.match?(%r{(?:-X\s*(?:POST|PUT|PATCH)|--request(?:=|\s+)(?:POST|PUT|PATCH)|--upload-file|\s-T\s|--data(?:-binary|-raw)?(?:=|\s)|\s-d\s)}i)
+        end
+      end
+        errors << "#{name}: forbidden GitHub release publishing"
+      end
+      if values.any? { |value| value.gsub(/\bdocker\s+push\b/i, 'docker image_push').match?(%r{(?:\b(?:upload|publish|push|scp|rsync)\b|\baws\s+s3\s+cp\b|\bcurl\b[^\n]*(?:--upload-file|\s-T))[^\n]*\.(?:tar(?:\.gz|\.bz2|\.xz|\.zst)?|tgz|zip)\b|release_zip\.py}i) }
+        errors << "#{name}: forbidden binary archive publishing"
+      end
+    end
     jobs = document['jobs']
     return errors + ["#{name}: missing jobs"] unless jobs.is_a?(Hash)
 
@@ -46,6 +66,12 @@ module ReleaseWorkflowLint
         next
       end
       permissions = job['permissions']
+      if release && permissions.is_a?(Hash) && permissions.key?('packages')
+        errors << "#{name}: #{job_name} must not request packages permissions"
+      end
+      if release && (permissions == 'write-all' || (permissions.is_a?(Hash) && permissions['contents'] == 'write'))
+        errors << "#{name}: #{job_name} must not request contents write"
+      end
       writes = permissions == 'write-all' || (permissions.is_a?(Hash) && permissions.values.include?('write'))
       secret = strings(job).any? do |value|
         value.scan(SECRET).any? do |dot, bracket|
@@ -65,6 +91,13 @@ module ReleaseWorkflowLint
              step['run'].match?(%r{\bscripts/release_plan\.py\b}) &&
              (!step['env'].is_a?(Hash) || step['env']['GITHUB_TOKEN'] != '${{ github.token }}')
             errors << "#{name}: #{job_name} release plan step needs step-scoped GITHUB_TOKEN"
+          end
+          if step['uses'].to_s.match?(%r{\Aactions/upload-artifact@}) && step['with'].is_a?(Hash)
+            paths = step['with']['path'].to_s.lines.map(&:strip)
+            archives = paths.reject { |path| ['oci-${{ matrix.arch }}.tar', 'oci-cuda.tar'].include?(path) }
+            if archives.any? { |path| path.match?(%r{\.(?:tar(?:\.gz|\.bz2|\.xz|\.zst)?|tgz|zip)(?:\s|$)}i) }
+              errors << "#{name}: forbidden binary archive publishing"
+            end
           end
           if strings([step['run'], step['with']]).any? { |value| UNSAFE_EXPRESSION.match?(value) }
             errors << "#{name}: #{job_name} has an unsafe expression in run or with"

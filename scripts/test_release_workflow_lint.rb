@@ -15,6 +15,47 @@ class ReleaseWorkflowLintTest < Minitest::Test
     ReleaseWorkflowLint.check(doc, '.github/workflows/release.yml')
   end
 
+  def test_rejects_old_distribution_paths
+    {
+      'gh release create v1' => 'forbidden GitHub release publishing',
+      'gh release edit v1 --draft' => 'forbidden GitHub release publishing',
+      'gh api repos/iokaio/munarium-lens/releases/123' => 'forbidden GitHub release publishing',
+      'curl -X POST https://api.github.com/repos/example/project/releases' => 'forbidden GitHub release publishing',
+      'curl --upload-file dist/payload.bin https://uploads.github.com/repos/example/project/releases/1/assets' => 'forbidden GitHub release publishing',
+      'ghcr.io/example/image' => 'forbidden GHCR reference',
+      'upload dist/lens.zip' => 'forbidden binary archive publishing',
+      'publish artifacts/bin.tar.gz' => 'forbidden binary archive publishing',
+      'aws s3 cp dist/binary.zip s3://example' => 'forbidden binary archive publishing',
+      'curl -T dist/binary.tar https://example.invalid/' => 'forbidden binary archive publishing'
+    }.each do |command, message|
+      doc = workflow
+      doc['jobs']['publish']['steps'] << { 'run' => command }
+      assert_includes check(doc), ".github/workflows/release.yml: #{message}", command
+    end
+    %w[dist/binary.zip dist/lens.tar dist/output.tgz].each do |path|
+      doc = workflow
+      doc['jobs']['publish']['steps'] << { 'uses' => "actions/upload-artifact@#{'a' * 40}", 'with' => { 'path' => path } }
+      assert_includes check(doc), '.github/workflows/release.yml: forbidden binary archive publishing', path
+    end
+    doc = workflow
+    doc['jobs']['publish']['permissions']['contents'] = 'write'
+    assert_includes check(doc), '.github/workflows/release.yml: publish must not request contents write'
+  end
+
+  def test_docker_push_is_not_binary_archive_publishing
+    doc = workflow
+    doc['jobs']['publish']['steps'] << { 'run' => 'docker push docker.io/example/image:build.tar' }
+    assert_empty check(doc)
+    doc['jobs']['publish']['steps'][1]['run'] = 'curl https://api.github.com/repos/example/project/releases'
+    assert_empty check(doc)
+  end
+
+  def test_rejects_packages_permission
+    doc = workflow
+    doc['jobs']['publish']['permissions']['packages'] = 'read'
+    refute_empty check(doc)
+  end
+
   def test_accepts_publish_guard_and_pin
     assert_empty check(workflow)
   end
@@ -80,15 +121,13 @@ class ReleaseWorkflowLintTest < Minitest::Test
     refute_empty check(doc)
   end
 
-  def test_dockerhub_secret_is_release_guarded_in_both_workflows
-    %w[release.yml release-mirror-dockerhub.yml].each do |name|
-      doc = workflow
-      doc['jobs']['unsafe'] = { 'steps' => [{ 'env' => { 'TOKEN' => '${{ secrets.DOCKERHUB_TOKEN }}' } }] }
-      refute_empty ReleaseWorkflowLint.check(doc, ".github/workflows/#{name}")
-      doc['jobs']['unsafe']['if'] = 'inputs.publish'
-      doc['jobs']['unsafe']['environment'] = 'release'
-      assert_empty ReleaseWorkflowLint.check(doc, ".github/workflows/#{name}")
-    end
+  def test_dockerhub_secret_is_release_guarded
+    doc = workflow
+    doc['jobs']['unsafe'] = { 'steps' => [{ 'env' => { 'TOKEN' => '${{ secrets.DOCKERHUB_TOKEN }}' } }] }
+    refute_empty check(doc)
+    doc['jobs']['unsafe']['if'] = 'inputs.publish'
+    doc['jobs']['unsafe']['environment'] = 'release'
+    assert_empty check(doc)
   end
 
   def test_privileged_job_needs_release_environment
@@ -97,11 +136,11 @@ class ReleaseWorkflowLintTest < Minitest::Test
     refute_empty check(doc)
   end
 
-  def test_plan_allows_read_only_packages_without_publish_environment
+  def test_plan_rejects_packages_even_when_read_only
     doc = workflow
     doc['jobs']['plan'] = { 'permissions' => { 'contents' => 'read', 'packages' => 'read' },
                             'steps' => [{ 'env' => { 'GH_TOKEN' => '${{ github.token }}' } }] }
-    assert_empty check(doc)
+    refute_empty check(doc)
   end
 
   def test_release_plan_requires_step_scoped_github_token
@@ -119,19 +158,16 @@ class ReleaseWorkflowLintTest < Minitest::Test
   def test_reconciled_workflow_uses_read_only_plan_and_anonymous_pull_checks
     doc = YAML.safe_load_file('.github/workflows/release.yml', aliases: false)
     plan = doc['jobs']['plan']
-    assert_equal 'read', plan['permissions']['packages']
+    refute plan['permissions'].key?('packages')
     assert_equal 'read', plan['permissions']['checks']
     source_step = plan['steps'].find { |step| step['run'] == 'python3 scripts/release_plan.py' }
     assert_equal '${{ github.token }}', source_step['env']['GITHUB_TOKEN']
-    package_step = plan['steps'].find { |step| step['name'] == 'Check release tags through GitHub Packages' }
-    assert_equal '${{ github.token }}', package_step['env']['GH_TOKEN']
+    assert plan['steps'].any? { |step| step['name'] == 'Check Docker Hub tag availability' }
     refute_match(/docker\s+login/, ReleaseWorkflowLint.strings(plan).join(' '))
-    %w[verify-pulled verify-pulled-cuda].each do |name|
-      job = doc['jobs'][name]
-      assert_includes job['if'], "needs.publish.outputs.public == 'true'"
-      combined = ReleaseWorkflowLint.strings(job).join(' ')
-      refute_match(/docker\s+login|GH_TOKEN|github\.token|secrets\./i, combined)
-    end
+    job = doc['jobs']['verify-pulled']
+    combined = ReleaseWorkflowLint.strings(job).join(' ')
+    refute_match(/docker\s+login|GH_TOKEN|github\.token|secrets\./i, combined)
+    assert_match(/verify-attestation/, combined)
   end
 
   def test_guard_can_be_conjoined_but_not_bypassed

@@ -25,7 +25,7 @@ authorize the user, collection and tenant placement before dispatch.
 
 ## Model-backed serving
 
-1. Obtain the approved image by digest or binary archive. Both stages load
+1. Obtain the approved image by digest. Both stages load
    the baked-in models and verify their pinned manifests at startup. An operator
    may instead mount a verified directory per stage with `LENS_*_ARTIFACTS`
    and `LENS_*_MANIFEST_SHA256`.
