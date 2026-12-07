@@ -25,7 +25,7 @@ returns 401 `service_auth_required` with `WWW-Authenticate: Bearer`.
 
 ## Discovery
 
-`GET /v1/models` on the 1.5.2 CPU image returns:
+`GET /v1/models` on the 1.5.3 CPU image returns:
 
 ```json
 {"object":"list","data":[
@@ -72,7 +72,7 @@ curl -s -H "Content-Type: application/json" \
   http://127.0.0.1:8787/v1/rerank
 ```
 
-Response from the 1.5.2 CPU image:
+Response from the 1.5.3 CPU image:
 
 ```json
 {"model":"gte-reranker-modernbert-base-int8",

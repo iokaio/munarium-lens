@@ -5,8 +5,8 @@
 > image with verified models inside and makes no downloads when serving.
 
 These pages are written for AI agents that call Lens from other code, deploy
-its image, or change this repository. They describe `main` at `115ef56` and the
-published image 1.5.2, as of 6 December 2026. Each page names the source files
+its image, or change this repository. They describe `main` at `5e30703` and the
+published image 1.5.3, as of 7 December 2026. Each page names the source files
 its statements come from; when a page and a source disagree, the source wins.
 Before editing this repository, read [AGENTS.md](../../AGENTS.md).
 
@@ -32,5 +32,5 @@ Before editing this repository, read [AGENTS.md](../../AGENTS.md).
 ## Status to keep in mind
 
 - Production qualification is pending. Default limits are placeholders for local checks, not measured capacity.
-- The published versions are 1.5.2 and 1.5.1, on Docker Hub only. The crate is not published.
-- Lens 1.5.2 embeddings have 768 dimensions and need Munarium Server 1.5.2 or later. The reranker also works with Server 1.5.1. Server 1.5.2 was published on 6 December 2026; see [Integration](integration.md).
+- The published versions are 1.5.3, 1.5.2 and 1.5.1, on Docker Hub only. Version 1.5.3 is current. The crate is not published.
+- Lens 1.5.3 embeddings have 768 dimensions and need Munarium Server 1.5.2 or later. The reranker also works with Server 1.5.1. Server 1.5.3 was published on 7 December 2026; see [Integration](integration.md).

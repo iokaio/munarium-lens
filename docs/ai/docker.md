@@ -3,7 +3,7 @@
 Sources: `Dockerfile`, `Dockerfile.cuda`, `src/config.rs`, `src/lib.rs`,
 [DOCKERHUB.md](../../DOCKERHUB.md), the root `README.md`,
 [serving guide](../operations/serving.md), and the public Docker Hub tag list
-read on 6 December 2026.
+read on 7 December 2026.
 
 ## Images and tags
 
@@ -12,13 +12,23 @@ registry copy.
 
 | Tag | Variant | Platforms | Models inside |
 |---|---|---|---|
-| `1.5.2`, `1.5`, `latest` | CPU | linux/amd64, linux/arm64 | INT8 embedding and reranker |
-| `1.5.2-cuda`, `1.5-cuda`, `latest-cuda` | CUDA | linux/amd64 | FP16 and INT8 embedding and reranker |
+| `1.5.3`, `1.5`, `latest` | CPU | linux/amd64, linux/arm64 | INT8 embedding and reranker |
+| `1.5.3-cuda`, `1.5-cuda`, `latest-cuda` | CUDA | linux/amd64 | FP16 and INT8 embedding and reranker |
+| `1.5.2` | Earlier CPU release | linux/amd64, linux/arm64 | INT8 embedding and reranker |
+| `1.5.2-cuda` | Earlier CUDA release | linux/amd64 | FP16 and INT8 embedding and reranker |
 | `1.5.1` | Earlier CPU release | linux/amd64, linux/arm64 | None baked in |
 | `1.5.1-cuda` | Earlier CUDA release | linux/amd64 | None baked in |
 
-Pin `1.5.2` or its digest in generated code, not `latest`. To verify the
-signature, follow [Verify an image](../guides/release.md#verify-an-image).
+Pin `1.5.3` or its digest in generated code, not `latest`. The 1.5.3 image
+index digests are:
+
+| Tag | Image index digest |
+|---|---|
+| `1.5.3` | `sha256:b12cdc96cc9b84c29cc1fcf6a4b38b3b12295ad75037023484250e232a2382be` |
+| `1.5.3-cuda` | `sha256:bc8a8de808fe0ec2eedff73e7b2619e50d518b95173ca0e55f7232d532a8554f` |
+
+To verify the signature and the SBOM and release-evidence attestations,
+follow [Verify an image](../guides/release.md#verify-an-image).
 
 ## What the image does by default
 
@@ -42,7 +52,7 @@ openssl rand -hex 32 > lens-bearer.txt
 ```yaml
 services:
   lens:
-    image: docker.io/iokaio/munarium-lens:1.5.2
+    image: docker.io/iokaio/munarium-lens:1.5.3
     environment:
       LENS_HOST: "0.0.0.0"
       LENS_SERVICE_BEARER_FILE: /run/secrets/lens_bearer
@@ -70,18 +80,18 @@ front of it.
 
 ## Running Lens beside Munarium Server
 
-Lens 1.5.2 embeddings need Server 1.5.2 or later; the reranker also works with
+Lens 1.5.3 embeddings need Server 1.5.2 or later; the reranker also works with
 Server 1.5.1 (see [Integration](integration.md#version-compatibility)). The
 root README's section
 [Using Lens with Munarium Server](../../README.md#using-lens-with-munarium-server)
 has a two-container evaluation: it creates a private Docker network, starts
-`docker.io/iokaio/munarium-lens:1.5.2` on it with the name `lens`, and starts
-`iokaio/munarium:1.5.2` with `MUNARIUM_INFERENCE=enabled`. Copy the commands
+`docker.io/iokaio/munarium-lens:1.5.3` on it with the name `lens`, and starts
+`iokaio/munarium:1.5.3` with `MUNARIUM_INFERENCE=enabled`. Copy the commands
 from that section. Three facts matter when adapting them:
 
 - Server reaches Lens at `http://lens:8787/v1`, the container name on the shared network. Lens needs no published port for this.
 - The walkthrough runs Lens without a bearer and Server with a memory store and a public evaluation token. It is for an isolated evaluation and does not create a semantic index.
-- Semantic indexing needs PostgreSQL with pgvector and the registration, binding and enrollment steps in the [Server Lens guide](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/lens.md). Outside an isolated evaluation, use a service bearer and private TLS.
+- Semantic indexing needs PostgreSQL with pgvector and the registration, binding and enrollment steps in the [Server Lens guide](https://github.com/iokaio/munarium/blob/3518883efcede1edb07bdf4dbf94db9618cfad03/server/docs/guides/lens.md). Outside an isolated evaluation, use a service bearer and private TLS.
 
 ## Health and readiness
 
@@ -110,7 +120,7 @@ verbatim in requests. On the CPU image they are `gte-modernbert-base-int8` and
 
 ## CUDA image
 
-Use the `1.5.2-cuda` tag and give the container a GPU, for example
+Use the `1.5.3-cuda` tag and give the container a GPU, for example
 `docker run --gpus all` or a compose device reservation. With the default
 `LENS_DEVICE=auto`, Lens uses CUDA and the FP16 models when the CUDA provider
 and a startup probe succeed, and otherwise CPU and INT8. The served model names
@@ -142,7 +152,7 @@ override the backends. The reference backend is not a retrieval model.
 docker run --rm -p 127.0.0.1:8787:8787 \
   -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 \
   -e LENS_EMBEDDING_BACKEND=reference -e LENS_RERANKING_BACKEND=reference \
-  docker.io/iokaio/munarium-lens:1.5.2
+  docker.io/iokaio/munarium-lens:1.5.3
 ```
 
 Its served names are `lens-reference/embedding-v1-1024d` (the dimension follows

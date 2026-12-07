@@ -19,7 +19,7 @@ start at the [AI-readable docs](ai/README.md).
 The quick start lives outside `docs/`, in the files that GitHub and Docker Hub display.
 
 - [Repository README](../README.md): what Lens is, a one-command local container, and model facts
-- [Using Lens with Munarium Server](../README.md#using-lens-with-munarium-server): which Server versions work with Lens 1.5.2, a two-container Docker Hub evaluation, and the Server provider configuration and collection binding
+- [Using Lens with Munarium Server](../README.md#using-lens-with-munarium-server): which Server versions work with Lens 1.5.3, a two-container Docker Hub evaluation, and the Server provider configuration and collection binding
 - [Docker Hub README](../DOCKERHUB.md): image variants, service configuration, signature verification and the Server versions each stage requires
 
 ## Guides
@@ -35,7 +35,7 @@ Facts to look up while integrating. [Section index](reference/README.md)
 
 - [Endpoint profile](reference/endpoint-profile.md): routes, request and response shapes, limits and the ordered refusal codes
 - [Environment variables and defaults](guides/local-development.md#reference-backend): the configuration table in the local guide
-- [Server compatibility table](../README.md#using-lens-with-munarium-server): Lens 1.5.2 embeddings need Server 1.5.2 or later; the reranker also works with Server 1.5.1
+- [Server compatibility table](../README.md#using-lens-with-munarium-server): Lens 1.5.3 embeddings need Server 1.5.2 or later; the reranker also works with Server 1.5.1
 - [Pinned model manifests](design/gte-manifests): the four JSON manifests compiled into the binary
 
 ## Operations

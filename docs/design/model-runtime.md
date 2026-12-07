@@ -8,7 +8,7 @@ The 5 December 2026 [decision](decisions.md) selects the Alibaba-NLP gte
 ModernBERT embedding and reranking models in INT8 and FP16 ONNX formats. The embedding
 output is 768-dimensional, using CLS pooling and L2 normalization. Server
 sends plain queries and passages to both stages, with no instruction prefix.
-A new embedding identity requires a new index. Lens 1.5.2 embeddings need
+A new embedding identity requires a new index. Lens 1.5.3 embeddings need
 Server 1.5.2 or later; its reranker also works with Server 1.5.1. See the
 [binding and compatibility table](../../README.md#using-lens-with-munarium-server).
 
