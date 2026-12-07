@@ -144,7 +144,7 @@ retain the applicable license texts for the exact built platform.
 | mio | 1.2.4 | MIT |
 | monostate | 0.1.18 | MIT OR Apache-2.0 |
 | monostate-impl | 0.1.18 | MIT OR Apache-2.0 |
-| munarium-lens | 1.5.2 | Apache-2.0 |
+| munarium-lens | 1.5.3 | Apache-2.0 |
 | ndarray | 0.17.2 | MIT OR Apache-2.0 |
 | nom | 7.1.3 | MIT |
 | num-complex | 0.4.6 | MIT OR Apache-2.0 |

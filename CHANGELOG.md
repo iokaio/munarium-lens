@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.5.3 (unreleased)
 
+- Version aligned with Munarium Server 1.5.3 and Matrix 1.5.3. No serving,
+  model or API changes.
+- Point the crate documentation at the reorganized endpoint profile,
+  `docs/reference/endpoint-profile.md`.
+- Reorganize the documentation for reviewers and agents, with a history page
+  and AI-readable pages.
 - Document Lens 1.5.2 compatibility and gte binding with Munarium
   Server 1.5.1 and 1.5.2.
 - Distribute releases only as signed Docker Hub images; SBOM and release evidence attestations start with the next release. Versions 1.5.1 and 1.5.2, including CUDA variants, are signed on Docker Hub without attestations. Their GitHub release drafts were deleted; earlier GHCR copies remain private for the maintainer to delete.
