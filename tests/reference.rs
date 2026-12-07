@@ -366,13 +366,13 @@ async fn readiness_reports_the_running_crate_version() {
         let version = body["version"].as_str().expect("version is a string");
         assert!(!version.is_empty());
         assert_eq!(version, env!("CARGO_PKG_VERSION"));
-        assert_eq!(
-            version
-                .split('.')
-                .filter(|part| part.parse::<u64>().is_ok())
-                .count(),
-            3,
-            "version is MAJOR.MINOR.PATCH"
+        // MAJOR.MINOR.PATCH, optionally followed by a pre-release or build
+        // suffix such as 1.6.0-rc1.
+        let core = version.split(['-', '+']).next().unwrap();
+        let parts: Vec<&str> = core.split('.').collect();
+        assert!(
+            parts.len() == 3 && parts.iter().all(|part| part.parse::<u64>().is_ok()),
+            "version {version} is not MAJOR.MINOR.PATCH[-PRE]"
         );
         // Older readers that ignore unknown fields still find what they read.
         assert_eq!(body["status"], "ready");
