@@ -13,7 +13,7 @@ DOCS = ROOT / "docs"
 SPDX = "SPDX-License-Identifier: Apache-2.0"
 REQUIRED = {
     "LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "TRADEMARK.md", "SUPPORT.md",
-    "SECURITY.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "AGENTS.md", "CLAUDE.md",
+    "SECURITY.md", "CONTRIBUTING.md", "CODE_OF_CONDUCT.md", "AGENTS.md",
 }
 LOCAL_DIRS = {"models", "model-cache", "private-corpus", "receipts-local", "scratch"}
 PRIVATE_SUFFIXES = {".pem", ".key", ".pfx", ".p12", ".safetensors", ".onnx", ".gguf", ".pth"}
@@ -100,10 +100,10 @@ def main():
                      "ONNX Runtime", "MIT", "ThirdPartyNotices.txt"):
             if item not in contents:
                 findings.append("THIRD_PARTY_NOTICES.md: missing pinned ONNX Runtime notice")
-    if {ROOT / "AGENTS.md", ROOT / "CLAUDE.md"} <= paths and (
-        (ROOT / "AGENTS.md").read_bytes() != (ROOT / "CLAUDE.md").read_bytes()
-    ):
-        findings.append("AGENTS.md and CLAUDE.md differ")
+    # AGENTS.md is the only agent instruction file; Claude Code would read a
+    # CLAUDE.md in its place.
+    for path in sorted(path for path in paths if path.name == "CLAUDE.md"):
+        findings.append(f"{path.relative_to(ROOT).as_posix()}: remove CLAUDE.md; AGENTS.md is the agent guidance")
     check_docs(paths, findings)
     print("\n".join(findings) if findings else f"Repository hygiene passed for {len(paths)} files.")
     return int(bool(findings))
