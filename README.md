@@ -103,7 +103,7 @@ docker run --rm -p 127.0.0.1:8787:8787 -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTH
 The Linux amd64 `1.5.2-cuda` variant includes FP16 and INT8 models; add `--gpus all` to
 use FP16 on a usable GPU, or omit it for CPU INT8. The unauthenticated override
 above is for local development. For service access, use a service bearer and
-private TLS as described in the [serving guide](docs/ops/serving.md). Containers
+private TLS as described in the [serving guide](docs/operations/serving.md). Containers
 need `LENS_HOST=0.0.0.0` to accept forwarded connections; the host port can
 remain restricted to loopback.
 
@@ -118,6 +118,11 @@ of shipping before review. Verify image signatures as described in the
 
 ## Documentation
 
-[Documentation index](docs/README.md) · [Design plan](docs/design-plan.md) · [Design index](docs/design/README.md) ·
-[Operations](docs/ops/README.md) · [Contributing](CONTRIBUTING.md) ·
+The [documentation index](docs/README.md) lists every document by section, with
+reading paths for evaluators, operators, integrators, security reviewers and
+release reviewers. AI agents should start at the [AI-readable docs](docs/ai/README.md),
+also listed in [llms.txt](llms.txt).
+
+[Documentation index](docs/README.md) · [Design plan](docs/design/design-plan.md) · [Design index](docs/design/README.md) ·
+[Operations](docs/operations/README.md) · [Contributing](CONTRIBUTING.md) ·
 [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)

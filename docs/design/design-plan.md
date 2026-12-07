@@ -55,7 +55,7 @@ actual candidate revisions before live qualification. [IR sequence](https://gith
    numbers, tied scores and whole-batch failure. Run the Server consumer
    against both Lens and an independently implemented endpoint. Replace the
    temporary HTTP request types when the export is available.
-   [Endpoint profile](design/endpoint-profile.md)
+   [Endpoint profile](../reference/endpoint-profile.md)
 2. **Implement artifact import and serving identity.** Define a versioned
    manifest and canonical digest method. Add an explicit importer that verifies
    files and installs an immutable directory atomically. At offline startup,
@@ -63,7 +63,7 @@ actual candidate revisions before live qualification. [IR sequence](https://gith
    the configured stage, run its known input probe and publish readiness only
    when the profile matches. Fail startup or leave the stage unready on a bad
    manifest, missing file, unsupported device or incorrect probe. Keep the
-   failure reason content-free. [Artifact design](design/artifacts-and-serving.md)
+   failure reason content-free. [Artifact design](artifacts-and-serving.md)
 3. **Implement runtime adapters.** Compare one service hosting both stages
    against one process per stage. Start with one adapter for each stage and
    expose both through independently routed pools. Implement a fallible async
@@ -80,7 +80,7 @@ actual candidate revisions before live qualification. [IR sequence](https://gith
    stage. Report overload before dispatch when capacity cannot be obtained.
    Emit bounded labels for stage, profile and outcome and record queue,
    execution, refused and completed work. Keep results and inputs out of logs,
-   traces and metrics. Disable input/output caching initially. [Replica design](design/replication.md)
+   traces and metrics. Disable input/output caching initially. [Replica design](replication.md)
 5. **Integrate in Server.** Probe the selected endpoint and record the approved
    versioned binding, including separate stage identities and a fingerprint.
    Build with the embedding identity pinned to the index. Validate the whole
@@ -97,7 +97,7 @@ actual candidate revisions before live qualification. [IR sequence](https://gith
    evaluate precision, quality and latency on predeclared data and thresholds.
    Freeze the candidate for file-by-file workspace receipts. Publish the
    qualified image identity, installation and rollback guidance, and only
-   evidence approved for the public release record. [Qualification](design/qualification.md)
+   evidence approved for the public release record. [Qualification](qualification.md)
 
 ## Enrollment, accounting and rollback
 
@@ -123,7 +123,7 @@ index and policy using Server's revisioned management operation, verify the
 active pins, open fresh sessions and replay baseline queries with Lens
 unavailable. Resolve previous citations under current authorization. Verify
 mixed-version and binary rollback against the Server release guide before
-activating any state that v1.4 cannot use. [Scaling and rollback](ops/scaling.md)
+activating any state that v1.4 cannot use. [Scaling and rollback](../operations/scaling.md)
 
 ## Implementation decisions still open
 
@@ -131,7 +131,7 @@ The production runtime, model artifacts and licenses, hardware profile, maximum
 bytes/tokens, queue/concurrency/deadlines, instruction variants, precision and
 per-family quality/latency thresholds require measured evidence. The LENS-1
 default limits only govern local checks. The [proposed runtime and model
-comparison](design/model-runtime.md) lists the candidates and what qualification
+comparison](model-runtime.md) lists the candidates and what qualification
 measures. Track owners and exit
-criteria in the [decision register](design/decisions.md). Keep required but
+criteria in the [decision register](decisions.md). Keep required but
 unavailable coverage visible in the release record.

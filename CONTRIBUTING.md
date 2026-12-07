@@ -40,6 +40,6 @@ CI runs without production credentials, with read-only token permissions and
 pinned actions. License, notices, marks, contributor/security/conduct/support
 policy, `.github/`, and future published contracts and signing/release
 configuration are maintained by Ioka. Propose shared wire changes through
-the hub decision and contract export process in the [design plan](docs/design-plan.md).
+the hub decision and contract export process in the [design plan](docs/design/design-plan.md).
 The [Code of Conduct](CODE_OF_CONDUCT.md) and [private security route](SECURITY.md)
 apply to contributors.

@@ -92,7 +92,7 @@ whole candidate set is always scored. Empty strings are allowed as items.
 Lens applies no instruction prefix: each string is the
 effective input. Server owns query, passage and rerank instructions and
 applies any configured instructions as text before sending (maintainer decision of 20 November 2026,
-recorded in the [decision register](decisions.md)). A backend may still wrap
+recorded in the [decision register](../design/decisions.md)). A backend may still wrap
 the effective input in its model's fixed template, which is part of the served
 identity and counted in `usage`.
 
@@ -116,7 +116,7 @@ failure wins:
 
 | Order | Status and `code` | Condition |
 |---|---|---|
-| 1 | 401 `service_auth_required` | When configured, the pool service bearer is missing or invalid. Lens returns `WWW-Authenticate: Bearer` with a content-free body before reading the request. The [serving guide](../ops/serving.md#service-authentication) describes the proposed profile. |
+| 1 | 401 `service_auth_required` | When configured, the pool service bearer is missing or invalid. Lens returns `WWW-Authenticate: Bearer` with a content-free body before reading the request. The [serving guide](../operations/serving.md#service-authentication) describes the proposed profile. |
 | 2 | 415 `unsupported_media_type` | Missing or non-JSON content type. |
 | 3 | 413 `body_too_large` | Body above `max_body_bytes`. |
 | 4 | 400 `invalid_request` | Malformed JSON, unknown or missing field, wrong type, empty `model`, `input`, `query` or `documents`. |

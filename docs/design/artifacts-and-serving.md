@@ -37,4 +37,4 @@ Terminate authenticated transport at the service or a trusted, scoped ingress
 with protected forwarding. Choose the deployment credential scheme with IR-1,
 verify rotation and revocation, and restrict network access to approved Server
 replicas/builders and control probes. Never emit credentials, input text,
-returned embeddings or passages in logs. [Serving guide](../ops/serving.md)
+returned embeddings or passages in logs. [Serving guide](../operations/serving.md)

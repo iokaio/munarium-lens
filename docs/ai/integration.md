@@ -1,0 +1,116 @@
+# Integration with the other Munarium products
+
+Facts about Server and Matrix on this page come from their repositories as
+read on 6 December 2026: [iokaio/munarium](https://github.com/iokaio/munarium)
+at tag `v1.5.2` (`1d21c9a`) and at `main` (`de46167`), and
+[iokaio/munarium-matrix](https://github.com/iokaio/munarium-matrix) at tag
+`matrix-clients-v1.5.2` (`8e6d43d`). Those repositories are authoritative for
+their own behaviour and may have changed since.
+
+## Munarium Server
+
+Server is the only intended caller of Lens. Applications call Server; Server
+calls Lens. Do not have an application call Lens directly to search governed
+content, because Lens applies none of Server's authorization, tenancy,
+provenance or citation rules.
+
+Division of responsibility (source: [design plan](../design/design-plan.md#responsibilities)):
+
+| Server | Lens |
+|---|---|
+| Collection enrollment, index identity and approval | Serves one embedding and one reranking model under exact names |
+| Caller and collection authorization, tenant placement | Authenticates the calling service with a pool bearer |
+| Budgets, attempt accounting, deadlines, retries | Enforces request limits and a bounded queue; reports token usage |
+| Fusion, result and citation validation, release of evidence | Returns vectors and scores only |
+
+How Server uses the two stages:
+
+1. **Index build.** Server splits a collection into chunks and sends each passage to `POST /v1/embeddings`. It stores the vectors in its own semantic index, pinned to the embedding model name.
+2. **Query.** Server embeds the query through Lens, searches its vectors alongside lexical search, and fuses the two lists.
+3. **Rerank.** Server sends the query and the fused candidates to `POST /v1/rerank` and reorders them by score, keeping its own passages and citations.
+
+Server configures Lens as a provider of kind `openai-compatible`, with the Lens
+base URL, an optional `credentialRef` holding the same bearer as
+`LENS_SERVICE_BEARER_FILE`, and the served model names. Inference is off by
+default in Server (`MUNARIUM_INFERENCE=disabled`), and each collection is bound
+and enrolled separately after a probe. The procedure is in the Server guides
+[Semantic search with Munarium Lens](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/lens.md)
+and
+[inference endpoints](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/inference-endpoints.md).
+Take field names from those guides and from the example in the root README,
+not from this page.
+
+### Version compatibility
+
+Server 1.5.2 was published on 6 December 2026 as `iokaio/munarium:1.5.2`.
+
+| Lens | Server | Embeddings | Reranking |
+|---|---|---|---|
+| 1.5.2 | 1.5.1 | Not supported: Server 1.5.1 accepts only 1,024-dimensional semantic indexes | Supported |
+| 1.5.2 | 1.5.2 or later | Supported at 768 dimensions | Supported |
+
+Source: root `README.md`,
+[Using Lens with Munarium Server](../../README.md#using-lens-with-munarium-server),
+and [DOCKERHUB.md](../../DOCKERHUB.md), "Server compatibility".
+
+### Binding rules for generated configuration
+
+The README section above holds the complete Server `ProviderConfig` and
+collection binding. Copy them from there. These rules come from the same
+section:
+
+- Use the model names that `/v1/models` advertises. The CPU image serves `gte-modernbert-base-int8` and `gte-reranker-modernbert-base-int8`. With a usable GPU, the CUDA image serves `gte-modernbert-base-f16` and `gte-reranker-modernbert-base-f16`; without one, its automatic mode serves the INT8 names.
+- Set `inference.embedDimensions: 768` in the provider configuration.
+- Omit `embedding.query_instruction`, `embedding.passage_instruction` and `rerank.instruction`. The gte models take plain text.
+- For Server 1.5.1, configure reranking alone: omit `models.embed`, `inference.embedDimensions` and the binding's `embedding` field.
+- Changing the embedding model or its precision requires a new semantic index.
+
+To start both products for a local evaluation, see
+[Running Lens beside Munarium Server](docker.md#running-lens-beside-munarium-server).
+
+## Munarium Matrix
+
+Lens and Matrix do not call each other. Matrix is the structured-evidence
+service: it registers data sources, runs verified query contracts and seals
+typed evidence into Server. Its
+[README](https://github.com/iokaio/munarium-matrix/blob/matrix-clients-v1.5.2/README.md)
+states that it never talks to a model provider. Both products integrate only
+with Server. Matrix 1.5.2 was published on 6 December 2026 as
+`iokaio/munarium-matrix:1.5.2`.
+
+## Client libraries
+
+Lens has no client library and publishes no package: the crate sets
+`publish = false` (`Cargo.toml`). Call it with any HTTP client using the
+requests in [HTTP API](api.md). The only install step is pulling the image:
+
+```sh
+docker pull docker.io/iokaio/munarium-lens:1.5.2
+```
+
+Applications that want governed search use a Munarium Server client library.
+Server's README lists version 1.5.2 of these packages; they talk to Server, not
+to Lens.
+
+| Language | Package | Install |
+|---|---|---|
+| Python | `munarium-client` on PyPI | `pip install munarium-client==1.5.2` |
+| Rust | `munarium-client` on crates.io | `cargo add munarium-client@1.5.2` |
+| .NET | `Ioka.Munarium.Client` on NuGet | `dotnet add package Ioka.Munarium.Client --version 1.5.2` |
+| Java | `io.ioka.munarium:munarium-client` on Maven Central | Add the coordinate with version `1.5.2` |
+
+The package names and version come from the
+[Server README](https://github.com/iokaio/munarium/blob/de46167402647c0be4be8f58b25905deb268bde5/README.md) on
+`main`; the README at tag `v1.5.2` still names 1.5.1. Each registry listed
+version 1.5.2 on 6 December 2026. The install commands are the standard ones
+for each registry and were not run for this page. The Server repository's
+[clients/README.md](https://github.com/iokaio/munarium/blob/v1.5.2/clients/README.md)
+is authoritative.
+
+## Independent endpoints
+
+Server accepts any endpoint that implements the same routes and passes its
+probe. An agent asked to build a compatible endpoint should implement the
+[endpoint profile](../reference/endpoint-profile.md) and compare against the
+reference backend, whose algorithm in `src/reference.rs` is deterministic so
+that exact vectors and scores can be reproduced.
