@@ -303,6 +303,7 @@ struct StageReport<'a> {
 #[derive(Serialize)]
 struct Readiness<'a> {
     status: &'static str,
+    version: &'static str,
     stages: Vec<StageReport<'a>>,
 }
 
@@ -333,6 +334,7 @@ async fn ready(State(state): State<Arc<AppState>>) -> Response {
         .collect();
     Json(Readiness {
         status: "ready",
+        version: env!("CARGO_PKG_VERSION"),
         stages,
     })
     .into_response()
