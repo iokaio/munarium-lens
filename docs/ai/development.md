@@ -64,7 +64,7 @@ maintainer authorization; the process is in the
 `scripts/check_repository.py` fails when any of these is broken:
 
 - Every `.rs` and `.py` file starts with the Apache-2.0 SPDX header.
-- `AGENTS.md` and `CLAUDE.md` are byte-identical.
+- No `CLAUDE.md` is tracked; `AGENTS.md` is the only agent instruction file.
 - Every relative Markdown link in the root and `docs/` resolves.
 - Every directory under `docs/` that holds Markdown has a `README.md`, and every Markdown file under `docs/` is linked from a `README.md` in an ancestor directory.
 - No tracked file sits in `models/`, `model-cache/`, `private-corpus/`, `receipts-local/` or `scratch/`, has a weight or key extension, or contains a local absolute path.
