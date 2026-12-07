@@ -100,15 +100,14 @@ to Lens.
 | Python | `munarium-client` on PyPI | `pip install munarium-client==1.5.3` |
 | Rust | `munarium-client` on crates.io | `cargo add munarium-client@1.5.3` |
 | .NET | `Ioka.Munarium.Client` on NuGet | `dotnet add package Ioka.Munarium.Client --version 1.5.3` |
-| Java | `io.ioka.munarium:munarium-client` on Maven Central | Add the coordinate with version `1.5.2`; 1.5.3 is pending on Maven Central |
+| Java | `io.ioka.munarium:munarium-client` on Maven Central | Add the coordinate with version `1.5.3` |
 
 The package names come from the Server repository's
 [clients/README.md](https://github.com/iokaio/munarium/blob/3518883efcede1edb07bdf4dbf94db9618cfad03/clients/README.md),
 which is authoritative and at that commit names 1.5.3 as prepared. PyPI,
-crates.io and NuGet listed version 1.5.3 on 7 December 2026. Maven Central
-did not yet resolve `munarium-client` 1.5.3 that day and listed 1.5.2 as its
-latest version. The install commands are the standard ones for each registry
-and were not run for this page.
+crates.io, NuGet and Maven Central each listed version 1.5.3 on 7 December
+2026. The install commands are the standard ones for each registry and were
+not run for this page.
 
 ## Independent endpoints
 

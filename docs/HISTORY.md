@@ -1,7 +1,6 @@
 # Lens history
 
-This page describes Munarium Lens as of 7 December 2026 (`main` at `5e30703`)
-and then each significant effort in order. It is drawn from the Git history,
+This page describes Munarium Lens as of the 1.5.3 release at `5e30703` and then each significant effort in order. It is drawn from the Git history,
 tags, merged pull requests, the [changelog](../CHANGELOG.md), the
 [decision register](design/decisions.md) and the public Docker Hub tag list.
 Pull request numbers refer to
@@ -231,9 +230,8 @@ Version 1.5.3 aligns Lens with the Server and Matrix releases of the same day:
   declaration order. Matrix does not call Lens.
 
 Neither change alters the Lens wire profile or the Server versions that Lens
-works with. The Server client libraries reached 1.5.3 on PyPI, NuGet and
-crates.io the same day; the Java client 1.5.3 was pending on Maven Central
-when this entry was written.
+works with. The Server client libraries reached 1.5.3 on PyPI, NuGet,
+crates.io and Maven Central the same day.
 
 ## In progress and open
 
