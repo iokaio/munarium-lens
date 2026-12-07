@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Update serde_json to 1.0.157.
+
 ## 1.5.3 — 2026-12-07
 
 - Version aligned with Munarium Server 1.5.3 and Matrix 1.5.3. No serving,
