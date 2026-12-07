@@ -29,6 +29,11 @@ only 1,024-dimensional semantic indexes. Server 1.5.2 and later accept 64 to
 | 1.5.2 or 1.5.3 | 1.5.1 | Not supported: Server requires 1,024 dimensions | Supported |
 | 1.5.2 or 1.5.3 | 1.5.2 or later | Supported at 768 dimensions | Supported |
 
+From Lens 1.6.0, a ready `/readyz` response carries a top-level `version`
+field with the running Lens release. Server 1.6.0's live inference check
+shows it; an earlier Lens omits the field, and Server reports "version not
+reported". The field is additive and changes nothing else in the response.
+
 For a temporary local startup, place both containers on a private Docker
 network. This uses the Server container guide's memory store and public
 evaluation token; it does not create a semantic index.

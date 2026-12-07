@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Report the running Lens version as a top-level `version` field in a
+  ready `/readyz` response, so Munarium Server's console can show which Lens
+  build an endpoint runs. The field is additive; the 503 `backend_not_ready`
+  body is unchanged.
+- Version aligned with Munarium Server and Matrix 1.6.0.
 - Update serde_json to 1.0.157.
 - `AGENTS.md` is now the only agent instruction file and points to the AI
   documentation in `docs/ai/`. `CLAUDE.md` is removed, and the repository

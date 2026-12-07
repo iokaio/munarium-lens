@@ -94,6 +94,7 @@ async fn readiness_and_discovery_report_identity_dimensions_and_limits() {
             serde_json::from_str::<Value>(&ready.body).unwrap(),
             json!({
                 "status": "ready",
+                "version": env!("CARGO_PKG_VERSION"),
                 "stages": [
                     {
                         "stage": "embedding",
@@ -356,6 +357,33 @@ async fn documented_walkthrough_fixtures_succeed_with_default_settings() {
 }
 
 #[tokio::test]
+async fn readiness_reports_the_running_crate_version() {
+    timeout(Duration::from_secs(5), async {
+        let lens = Running::start(reference(Limits::default())).await;
+        let ready = lens.get("/readyz").await;
+        assert_eq!(ready.status, 200);
+        let body: Value = serde_json::from_str(&ready.body).unwrap();
+        let version = body["version"].as_str().expect("version is a string");
+        assert!(!version.is_empty());
+        assert_eq!(version, env!("CARGO_PKG_VERSION"));
+        // MAJOR.MINOR.PATCH, optionally followed by a pre-release or build
+        // suffix such as 1.6.0-rc1.
+        let core = version.split(['-', '+']).next().unwrap();
+        let parts: Vec<&str> = core.split('.').collect();
+        assert!(
+            parts.len() == 3 && parts.iter().all(|part| part.parse::<u64>().is_ok()),
+            "version {version} is not MAJOR.MINOR.PATCH[-PRE]"
+        );
+        // Older readers that ignore unknown fields still find what they read.
+        assert_eq!(body["status"], "ready");
+        assert_eq!(body["stages"].as_array().unwrap().len(), 2);
+        lens.stop().await;
+    })
+    .await
+    .expect("timed out");
+}
+
+#[tokio::test]
 async fn serves_one_stage_and_refuses_the_disabled_one() {
     timeout(Duration::from_secs(5), async {
         let lens = Running::start(Config {
@@ -366,6 +394,7 @@ async fn serves_one_stage_and_refuses_the_disabled_one() {
         let ready: Value = serde_json::from_str(&lens.get("/readyz").await.body).unwrap();
         assert_eq!(ready["stages"].as_array().unwrap().len(), 1);
         assert_eq!(ready["stages"][0]["stage"], "embedding");
+        assert_eq!(ready["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(
             lens.post(
                 "/v1/rerank",

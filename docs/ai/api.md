@@ -33,7 +33,8 @@ returns 401 `service_auth_required` with `WWW-Authenticate: Bearer`.
   {"id":"gte-reranker-modernbert-base-int8","object":"model","owned_by":"munarium-lens","stage":"reranking","backend":"gte","retrieval_model":true}]}
 ```
 
-`GET /readyz` adds `manifest_sha256` and the request `limits` for each stage.
+`GET /readyz` adds `manifest_sha256` and the request `limits` for each stage,
+and, from Lens 1.6.0, a top-level `version` with the running Lens release.
 Read model names and limits from these routes instead of hard-coding them.
 
 ## Embeddings

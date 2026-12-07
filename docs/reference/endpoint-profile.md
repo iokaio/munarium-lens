@@ -61,15 +61,18 @@ append `/v1` again.
 | Route | Result |
 |---|---|
 | `GET /healthz` | 204, no body. Process liveness only. |
-| `GET /readyz` | *Clarification.* 200 with a JSON body when every configured stage loaded and passed its startup probe and at least one stage is ready; otherwise 503 `{"code":"backend_not_ready"}`. |
+| `GET /readyz` | *Clarification.* 200 with a JSON body when every configured stage loaded and passed its startup probe and at least one stage is ready; otherwise 503 `{"code":"backend_not_ready"}`, which carries no version. |
 | `GET /v1/models` | *Clarification.* 200 OpenAI-style list of the **ready** stages only; an empty `data` array when none is ready. |
 | `POST /v1/embeddings` | Embedding rows, below. |
 | `POST /v1/rerank` | Full permutation, below. |
 
-Readiness body, one entry per ready stage (`dimensions` only for embedding):
+Readiness body, one entry per ready stage (`dimensions` only for embedding).
+`version` is the running Lens release, the crate version, from Lens 1.6.0.
+It is additive: earlier releases omit it, and a caller that ignores unknown
+fields reads the body as before.
 
 ```json
-{"status":"ready","stages":[
+{"status":"ready","version":"1.6.0","stages":[
   {"stage":"embedding","model":"lens-reference/embedding-v1-1024d","backend":"reference",
    "retrieval_model":false,"dimensions":1024,"manifest_sha256":null,
    "limits":{"max_body_bytes":262144,"max_items":64,"max_input_tokens":512,"max_batch_tokens":16384}},
