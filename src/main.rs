@@ -12,6 +12,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[tokio::main(flavor = "current_thread")]
 async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     let config = munarium_lens::Config::from_env()?;
+    // Check the certificate and key before binding, so a bad transport
+    // setting never leaves the port open.
+    let transport = munarium_lens::Transport::load(&config)?;
     #[cfg(unix)]
     let (mut interrupt, mut terminate) = {
         use tokio::signal::unix::{SignalKind, signal};
@@ -22,7 +25,7 @@ async fn serve() -> Result<(), Box<dyn std::error::Error>> {
     };
     let listener = TcpListener::bind(config.listen).await?;
 
-    munarium_lens::serve_with(listener, &config, async move {
+    munarium_lens::serve_with_transport(listener, &config, transport, async move {
         #[cfg(unix)]
         tokio::select! {
             _ = interrupt.recv() => {},

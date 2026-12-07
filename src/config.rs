@@ -84,10 +84,23 @@ impl Default for Limits {
     }
 }
 
+/// Certificate and key files for the TLS listener, read at startup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TlsFiles {
+    /// PEM file holding the leaf certificate first, then any intermediates.
+    pub cert_file: PathBuf,
+    /// PEM file holding one private key that matches the leaf.
+    pub key_file: PathBuf,
+}
+
 /// Complete service configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Config {
     pub listen: SocketAddr,
+    /// TLS for the listener. `None` serves plain HTTP. Read from the
+    /// environment, this is `Some` unless `LENS_TLS=disabled`; the
+    /// `Default` value is the plaintext loopback scaffold used by the library.
+    pub tls: Option<TlsFiles>,
     /// Permit an unauthenticated listener on an isolated development network.
     pub allow_unauthenticated_non_loopback: bool,
     /// Read the pool's service bearer from this mounted file at startup.
@@ -111,6 +124,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             listen: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8787),
+            tls: None,
             allow_unauthenticated_non_loopback: false,
             service_bearer_file: None,
             embedding: StageBackend::Disabled,
@@ -235,6 +249,50 @@ fn artifacts(
     }
 }
 
+const CERT_EXPECTED: &str = "a PEM certificate file, or LENS_TLS=disabled for plain HTTP";
+const KEY_EXPECTED: &str = "a PEM private key file, or LENS_TLS=disabled for plain HTTP";
+const UNSET_WHEN_DISABLED: &str = "unset when LENS_TLS=disabled";
+
+/// Read the listener's transport. TLS is the default and needs both files;
+/// `disabled` is the only way to plain HTTP and takes no certificate setting,
+/// so a half-finished change cannot pass as an encrypted listener.
+fn tls(get: &impl Fn(&str) -> Option<String>) -> Result<Option<TlsFiles>, ConfigError> {
+    let file = |variable| get(variable).filter(|value| !value.trim().is_empty());
+    let cert = file("LENS_TLS_CERT_FILE");
+    let key = file("LENS_TLS_KEY_FILE");
+    match get("LENS_TLS").as_deref().map(str::trim) {
+        None | Some("enabled") => match (cert, key) {
+            (None, _) => Err(ConfigError {
+                variable: "LENS_TLS_CERT_FILE",
+                expected: CERT_EXPECTED,
+            }),
+            (_, None) => Err(ConfigError {
+                variable: "LENS_TLS_KEY_FILE",
+                expected: KEY_EXPECTED,
+            }),
+            (Some(cert), Some(key)) => Ok(Some(TlsFiles {
+                cert_file: PathBuf::from(cert.trim()),
+                key_file: PathBuf::from(key.trim()),
+            })),
+        },
+        Some("disabled") => {
+            for (variable, value) in [("LENS_TLS_CERT_FILE", &cert), ("LENS_TLS_KEY_FILE", &key)] {
+                if value.is_some() {
+                    return Err(ConfigError {
+                        variable,
+                        expected: UNSET_WHEN_DISABLED,
+                    });
+                }
+            }
+            Ok(None)
+        }
+        Some(_) => Err(ConfigError {
+            variable: "LENS_TLS",
+            expected: "enabled or disabled",
+        }),
+    }
+}
+
 fn is_model_backed(backend: StageBackend) -> bool {
     match backend {
         StageBackend::Disabled | StageBackend::Reference => false,
@@ -272,6 +330,7 @@ impl Config {
             })?,
         };
         let port = number(&get, "LENS_PORT", 0, 65_535, "a port number", 8787)?;
+        let tls = tls(&get)?;
         let allow = match get("LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK").as_deref() {
             None | Some("0") => false,
             Some("1") => true,
@@ -309,6 +368,7 @@ impl Config {
         Ok(Self {
             // The range check above keeps the port within u16.
             listen: SocketAddr::new(host, port as u16),
+            tls,
             allow_unauthenticated_non_loopback: allow,
             service_bearer_file: get("LENS_SERVICE_BEARER_FILE").map(PathBuf::from),
             device,
@@ -394,7 +454,8 @@ impl Config {
 mod tests {
     use super::*;
 
-    fn lookup(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
+    /// Read `pairs` exactly as given, with no transport opt-out added.
+    fn lookup_exact(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
         let pairs: Vec<(String, String)> = pairs
             .iter()
             .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
@@ -405,6 +466,74 @@ mod tests {
                 .find(|(key, _)| key == name)
                 .map(|(_, value)| value.clone())
         })
+    }
+
+    /// Read `pairs` with the explicit plain HTTP opt-out, unless they set a
+    /// transport variable themselves.
+    fn lookup(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
+        if pairs.iter().any(|(name, _)| name.starts_with("LENS_TLS")) {
+            return lookup_exact(pairs);
+        }
+        let mut pairs = pairs.to_vec();
+        pairs.push(("LENS_TLS", "disabled"));
+        lookup_exact(&pairs)
+    }
+
+    #[test]
+    fn tls_is_the_default_and_needs_both_files() {
+        for (pairs, variable) in [
+            (&[][..], "LENS_TLS_CERT_FILE"),
+            (&[("LENS_TLS", "enabled")][..], "LENS_TLS_CERT_FILE"),
+            (
+                &[("LENS_TLS_KEY_FILE", "/run/tls/lens.key")][..],
+                "LENS_TLS_CERT_FILE",
+            ),
+            (
+                &[("LENS_TLS_CERT_FILE", "/run/tls/lens.crt")][..],
+                "LENS_TLS_KEY_FILE",
+            ),
+            (
+                &[
+                    ("LENS_TLS_CERT_FILE", " "),
+                    ("LENS_TLS_KEY_FILE", "/run/tls/lens.key"),
+                ][..],
+                "LENS_TLS_CERT_FILE",
+            ),
+        ] {
+            let error = lookup_exact(pairs).unwrap_err();
+            assert_eq!(error.variable, variable);
+            assert!(error.to_string().contains("LENS_TLS=disabled"), "{error}");
+        }
+        let config = lookup_exact(&[
+            ("LENS_TLS_CERT_FILE", "/run/tls/lens.crt"),
+            ("LENS_TLS_KEY_FILE", "/run/tls/lens.key"),
+        ])
+        .unwrap();
+        assert_eq!(
+            config.tls,
+            Some(TlsFiles {
+                cert_file: PathBuf::from("/run/tls/lens.crt"),
+                key_file: PathBuf::from("/run/tls/lens.key"),
+            })
+        );
+    }
+
+    #[test]
+    fn plain_http_needs_the_explicit_opt_out_and_no_certificate_setting() {
+        assert_eq!(lookup_exact(&[("LENS_TLS", "disabled")]).unwrap().tls, None);
+        for (name, value) in [
+            ("LENS_TLS_CERT_FILE", "/run/tls/lens.crt"),
+            ("LENS_TLS_KEY_FILE", "/run/tls/lens.key"),
+        ] {
+            let error = lookup_exact(&[("LENS_TLS", "disabled"), (name, value)]).unwrap_err();
+            assert_eq!(error.variable, name);
+            assert!(!error.to_string().contains(value));
+        }
+        for value in ["off", "Disabled", "0", "optional"] {
+            let error = lookup_exact(&[("LENS_TLS", value)]).unwrap_err();
+            assert_eq!(error.variable, "LENS_TLS");
+            assert!(!error.to_string().contains(value));
+        }
     }
 
     #[test]
@@ -505,7 +634,11 @@ mod tests {
     #[test]
     fn bundled_models_enable_both_stages_and_allow_explicit_overrides() {
         let root = PathBuf::from("models");
-        let config = Config::from_lookup_with_models(|_| None, Some(root.clone())).unwrap();
+        let config = Config::from_lookup_with_models(
+            |name| (name == "LENS_TLS").then(|| "disabled".to_owned()),
+            Some(root.clone()),
+        )
+        .unwrap();
         assert_eq!(config.embedding, StageBackend::Gte);
         assert_eq!(config.reranking, StageBackend::Gte);
         assert_eq!(config.bundled_models, Some(root.clone()));
@@ -515,6 +648,7 @@ mod tests {
             |name| match name {
                 "LENS_EMBEDDING_ARTIFACTS" => Some("override".to_owned()),
                 "LENS_EMBEDDING_MANIFEST_SHA256" => Some(digest.clone()),
+                "LENS_TLS" => Some("disabled".to_owned()),
                 _ => None,
             },
             Some(root),

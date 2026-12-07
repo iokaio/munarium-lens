@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **Breaking deployment change: HTTPS by default.** The listener serves TLS
+  1.2 and 1.3 (rustls with the ring provider, ALPN `http/1.1`) from the PEM
+  certificate chain and key in the new `LENS_TLS_CERT_FILE` and
+  `LENS_TLS_KEY_FILE`. Without them Lens stops at startup, before it binds,
+  loads a model or reports a listener, with an error that names the setting
+  and the opt-out. A missing, unreadable or non-PEM file and a key that does
+  not match the certificate stop startup the same way. `LENS_TLS=disabled` is
+  the only way to serve plain HTTP, as 1.5.3 does, and logs a startup
+  warning; any other value of `LENS_TLS`, or a certificate setting together
+  with `disabled`, stops startup. The TLS port does not answer plain HTTP.
+  The routes and the bearer rule are unchanged. Upgrade by adding the
+  certificate settings in the same change that moves the image tag; Server
+  then calls `https://` and trusts the CA. See the
+  [serving guide](docs/operations/serving.md#tls).
+- Admit `rustls`, `rustls-webpki` and `ring` in `deny.toml` for the listener
+  (maintainer decision Q20). Every other ban stays, including OpenSSL,
+  `native-tls`, `aws-lc-rs`, `aws-lc-sys`, `reqwest`, `ureq` and
+  `webpki-roots`: Lens still has no HTTP client and no root store. New
+  dependency `tokio-rustls` 0.26.6; `rcgen` 0.14.12 for tests only.
+- `scripts/generate_tls.py` writes a throwaway CA and Lens certificate with
+  `openssl` for local stacks and tests. The release smoke tests,
+  `release_model_smoke.py` and `rerank_eval.py` now call Lens over HTTPS.
 - Report the running Lens version as a top-level `version` field in a
   ready `/readyz` response, so Munarium Server's console can show which Lens
   build an endpoint runs. The field is additive; the 503 `backend_not_ready`

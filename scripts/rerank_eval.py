@@ -23,7 +23,9 @@ Usage (Windows or Linux; the binary uses the default `gte` feature):
       --out results.json
 
 The fixture and bundles stay outside this repository. Only synthetic or public
-text is used; no request text is logged.
+text is used; no request text is logged. Lens is served over HTTPS with a
+throwaway certificate set generated for the run by `generate_tls.py`, which
+needs `openssl` on PATH.
 """
 
 import argparse
@@ -33,11 +35,15 @@ import json
 import math
 import os
 import re
+import ssl
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
+
+from generate_tls import generate
 
 CANDIDATES = 20
 DOCUMENT_BYTES = 8192
@@ -227,12 +233,17 @@ def peak_rss(pid):
     return None
 
 
+# The run's certificate set and the client context that trusts only its CA.
+TLS_FILES = None
+TLS_CONTEXT = None
+
+
 def post(url, body, timeout=1800):
     request = urllib.request.Request(
         url, json.dumps(body).encode(), {"content-type": "application/json"}
     )
     start = time.perf_counter()
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with urllib.request.urlopen(request, timeout=timeout, context=TLS_CONTEXT) as response:
         data = json.load(response)
     return data, time.perf_counter() - start
 
@@ -248,15 +259,17 @@ def serve(binary, models, arm, port):
                LENS_RERANKING_BACKEND=backend, LENS_RERANKING_ARTIFACTS=str(directory),
                LENS_RERANKING_MANIFEST_SHA256=digest, LENS_MAX_INPUT_TOKENS=str(max_tokens),
                LENS_MAX_BATCH_TOKENS=str(max_tokens * CANDIDATES), LENS_MAX_ITEMS="64",
-               LENS_MAX_BODY_BYTES=str(8 * 1024 * 1024))
+               LENS_MAX_BODY_BYTES=str(8 * 1024 * 1024),
+               LENS_TLS_CERT_FILE=str(TLS_FILES["lens.crt"]),
+               LENS_TLS_KEY_FILE=str(TLS_FILES["lens.key"]))
     started = time.perf_counter()
     process = subprocess.Popen([binary], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    url = f"http://127.0.0.1:{port}"
+    url = f"https://localhost:{port}"
     while True:
         if process.poll() is not None:
             raise SystemExit(f"{name}: lens exited during load")
         try:
-            with urllib.request.urlopen(url + "/readyz", timeout=2) as r:
+            with urllib.request.urlopen(url + "/readyz", timeout=2, context=TLS_CONTEXT) as r:
                 if r.status == 200:
                     return process, url, time.perf_counter() - started
         except Exception:
@@ -310,7 +323,7 @@ def report(lists, orders_by_arm):
 
 
 def main():
-    global FILE_STRIDE
+    global FILE_STRIDE, TLS_FILES, TLS_CONTEXT
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     parser.add_argument("--server-repo", required=True)
     parser.add_argument("--commit", default="HEAD")
@@ -325,6 +338,9 @@ def main():
     parser.add_argument("--concurrency", type=int, choices=range(1, 5), default=1)
     args = parser.parse_args()
     FILE_STRIDE = args.file_stride
+    tls_directory = tempfile.TemporaryDirectory()
+    TLS_FILES = generate(Path(tls_directory.name) / "tls", days=2)
+    TLS_CONTEXT = ssl.create_default_context(cafile=str(TLS_FILES["ca.crt"]))
 
     commit = git(args.server_repo, "rev-parse", args.commit).decode().strip()
     fixture = json.loads(git(args.server_repo, "show", f"{commit}:{args.fixture}").decode())

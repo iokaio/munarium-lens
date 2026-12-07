@@ -19,7 +19,11 @@ For the CUDA image use the `1.5.3-cuda` tag and add `--gpus all`. `LENS_DEVICE=a
 
 ## Service configuration
 
-Lens listens on `127.0.0.1:8787` by default. A container accepting forwarded traffic needs `LENS_HOST=0.0.0.0`. For service use, mount a pool credential read-only and set `LENS_SERVICE_BEARER_FILE` to its path. The file contains 32 random bytes encoded as 64 lowercase hexadecimal characters. Configure Server with the same credential. Use a private network and terminate TLS before traffic crosses that network boundary. See the [serving guide](https://github.com/iokaio/munarium-lens/blob/main/docs/operations/serving.md).
+Lens listens on `127.0.0.1:8787` by default. A container accepting forwarded traffic needs `LENS_HOST=0.0.0.0`. For service use, mount a pool credential read-only and set `LENS_SERVICE_BEARER_FILE` to its path. The file contains 32 random bytes encoded as 64 lowercase hexadecimal characters. Configure Server with the same credential. See the [serving guide](https://github.com/iokaio/munarium-lens/blob/main/docs/operations/serving.md).
+
+## HTTPS from 1.6.0
+
+From 1.6.0 the image serves HTTPS by default. Mount a PEM certificate chain (leaf first) and its private key, readable by user 65532, and set `LENS_TLS_CERT_FILE` and `LENS_TLS_KEY_FILE` to their paths. Without them Lens stops at startup with an error that names the setting. The certificate must list the host name callers use, such as `lens` on a Compose network; callers trust its CA (Server through `MUNARIUM_CA_BUNDLE_FILE`). The TLS port does not answer plain HTTP. `LENS_TLS=disabled`, with no certificate setting, serves plain HTTP explicitly and logs a warning. Up to 1.5.3 the image serves plain HTTP only; use a private network and terminate TLS before traffic crosses that boundary. See the [TLS section of the serving guide](https://github.com/iokaio/munarium-lens/blob/main/docs/operations/serving.md#tls).
 
 To override baked models, mount a read-only directory for each stage and set `LENS_EMBEDDING_ARTIFACTS` and `LENS_RERANKING_ARTIFACTS` along with their respective `LENS_EMBEDDING_MANIFEST_SHA256` and `LENS_RERANKING_MANIFEST_SHA256` values. The selected directories and pinned manifests must match the resolved device: INT8 for CPU, FP16 for CUDA. See the [model and configuration guide](https://github.com/iokaio/munarium-lens/blob/main/docs/guides/local-development.md).
 

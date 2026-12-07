@@ -18,16 +18,36 @@ installed, `cargo deny check` and `cargo deny --all-features check` apply the
 license, advisory, ban and source policy in [`deny.toml`](../../deny.toml),
 as the advisory supply-chain workflow does.
 
+## A local certificate
+
+Lens serves HTTPS by default and does not start without a certificate and
+key. For local work, generate a throwaway set into `tls/`, which Git ignores.
+It needs `openssl` on `PATH` (Git for Windows includes one):
+
+```sh
+python scripts/generate_tls.py --out tls
+export LENS_TLS_CERT_FILE=tls/lens.crt LENS_TLS_KEY_FILE=tls/lens.key
+```
+
+In PowerShell, set `$env:LENS_TLS_CERT_FILE = "tls/lens.crt"` and
+`$env:LENS_TLS_KEY_FILE = "tls/lens.key"`. Callers trust `tls/ca.crt` and use
+`https://localhost:8787`. The Windows `curl.exe` (Schannel) also needs
+`--ssl-no-revoke`, because the throwaway CA publishes no revocation list;
+it still verifies the chain and the host name. To serve plain HTTP instead,
+set `LENS_TLS=disabled` with neither file setting and use `http://`; Lens
+logs a warning at startup. The [serving guide](../operations/serving.md#tls)
+has the rules.
+
 ## Default: both stages disabled
 
 `cargo run --locked --offline` starts on `127.0.0.1:8787` with no backend.
 In a second terminal, use the executable `curl` (`curl.exe` on Windows).
 
 ```sh
-curl -i http://127.0.0.1:8787/healthz
-curl -i http://127.0.0.1:8787/readyz
-curl -i http://127.0.0.1:8787/v1/models
-curl -i -H "Content-Type: application/json" --data-binary @tests/fixtures/embed.json http://127.0.0.1:8787/v1/embeddings
+curl -i --cacert tls/ca.crt https://localhost:8787/healthz
+curl -i --cacert tls/ca.crt https://localhost:8787/readyz
+curl -i --cacert tls/ca.crt https://localhost:8787/v1/models
+curl -i --cacert tls/ca.crt -H "Content-Type: application/json" --data-binary @tests/fixtures/embed.json https://localhost:8787/v1/embeddings
 ```
 
 Liveness returns HTTP 204. Readiness returns HTTP 503 with
@@ -43,10 +63,10 @@ for tests and protocol checks only. Set the variables for the current shell
 
 ```sh
 LENS_EMBEDDING_BACKEND=reference LENS_RERANKING_BACKEND=reference cargo run --locked --offline
-curl -s http://127.0.0.1:8787/readyz
-curl -s http://127.0.0.1:8787/v1/models
-curl -s -H "Content-Type: application/json" --data-binary @tests/fixtures/reference-embed.json http://127.0.0.1:8787/v1/embeddings
-curl -s -H "Content-Type: application/json" --data-binary @tests/fixtures/reference-rerank.json http://127.0.0.1:8787/v1/rerank
+curl -s --cacert tls/ca.crt https://localhost:8787/readyz
+curl -s --cacert tls/ca.crt https://localhost:8787/v1/models
+curl -s --cacert tls/ca.crt -H "Content-Type: application/json" --data-binary @tests/fixtures/reference-embed.json https://localhost:8787/v1/embeddings
+curl -s --cacert tls/ca.crt -H "Content-Type: application/json" --data-binary @tests/fixtures/reference-rerank.json https://localhost:8787/v1/rerank
 ```
 
 Readiness returns HTTP 200 with each stage's served model, `"backend":"reference"`,
@@ -58,6 +78,8 @@ lists every refusal code and the order of checks.
 | Variable | Default | Meaning |
 |---|---|---|
 | `LENS_HOST`, `LENS_PORT` | `127.0.0.1`, `8787` | Listener address. A non-loopback host needs the service bearer or the development override. |
+| `LENS_TLS` | `enabled` | `enabled` or `disabled`. `disabled` is the only way to serve plain HTTP. [TLS](../operations/serving.md#tls) |
+| `LENS_TLS_CERT_FILE`, `LENS_TLS_KEY_FILE` | unset | PEM certificate chain, leaf first, and its one private key. Both are required unless `LENS_TLS=disabled`, and neither may be set with it. |
 | `LENS_SERVICE_BEARER_FILE` | unset | Path to the pool credential, 64 lowercase hexadecimal characters with an optional final newline. Protects inference, discovery and readiness. [Service authentication](../operations/serving.md#service-authentication) |
 | `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK` | `0` | `1` permits an unauthenticated non-loopback listener for an isolated container network. A configured service bearer still applies. |
 | `LENS_DEVICE` | `auto` | `auto`, `cpu`, or `cuda`. Auto selects CUDA only after its provider and startup probe succeed, otherwise CPU. CPU uses INT8; CUDA requires FP16 and never falls back when explicitly requested. CUDA is not yet qualified. |

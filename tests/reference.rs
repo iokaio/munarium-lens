@@ -55,6 +55,8 @@ impl Running {
 
 fn reference(limits: Limits) -> Config {
     Config {
+        // Plain HTTP, the explicit opt-out; tests/tls.rs covers TLS.
+        tls: None,
         embedding: StageBackend::Reference,
         reranking: StageBackend::Reference,
         reference_dimensions: 16,

@@ -2,9 +2,12 @@
 
 //! Minimal HTTP/1.1 client for the offline lifecycle tests.
 
+// Each test crate uses a subset of these helpers.
+#![allow(dead_code)]
+
 use std::net::SocketAddr;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 pub struct Reply {
@@ -24,7 +27,25 @@ pub async fn request_with_headers(
     json: Option<&str>,
     headers: &[(&str, &str)],
 ) -> Reply {
-    let mut stream = TcpStream::connect(addr).await.unwrap();
+    exchange(
+        TcpStream::connect(addr).await.unwrap(),
+        method,
+        path,
+        json,
+        headers,
+    )
+    .await
+}
+
+/// Send one request on `stream`, which may be plain TCP or TLS, and read the
+/// whole reply.
+pub async fn exchange(
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    method: &str,
+    path: &str,
+    json: Option<&str>,
+    headers: &[(&str, &str)],
+) -> Reply {
     let mut head = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
     if let Some(body) = json {
         head.push_str(&format!(

@@ -27,10 +27,11 @@ mod gte;
 mod manifest;
 mod reference;
 mod service_auth;
+mod tls;
 
 use admission::Admission;
 use backend::{BackendError, EmbeddingBackend, RerankHit, RerankingBackend, ServedIdentity};
-pub use config::{Config, ConfigError, Device, Limits, StageArtifacts, StageBackend};
+pub use config::{Config, ConfigError, Device, Limits, StageArtifacts, StageBackend, TlsFiles};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -628,13 +629,49 @@ pub async fn serve(
     serve_with(listener, &Config::default(), shutdown).await
 }
 
-/// Load and probe the configured stages, then serve until `shutdown`
-/// completes. Accepted requests finish before this returns. The listener must
-/// be on loopback unless a service bearer or the development override is
-/// configured. Its address takes precedence over `config.listen`.
+/// The listener's transport, loaded from the configuration before the
+/// process binds its port.
+pub struct Transport(TransportKind);
+
+enum TransportKind {
+    /// `LENS_TLS=disabled`: plain HTTP, opted into explicitly.
+    Plain,
+    Tls(tokio_rustls::TlsAcceptor),
+}
+
+impl Transport {
+    /// Read and check the certificate and key named by `config.tls`. A file
+    /// that is missing, unreadable or not PEM, or a key that does not match
+    /// the certificate, is an error that names the setting. With `tls` unset
+    /// the listener serves plain HTTP.
+    pub fn load(config: &Config) -> io::Result<Self> {
+        Ok(Self(match &config.tls {
+            None => TransportKind::Plain,
+            Some(files) => TransportKind::Tls(tls::acceptor(files)?),
+        }))
+    }
+}
+
+/// Load the transport and probe the configured stages, then serve until
+/// `shutdown` completes. See [`serve_with_transport`].
 pub async fn serve_with(
     listener: TcpListener,
     config: &Config,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> io::Result<()> {
+    let transport = Transport::load(config)?;
+    serve_with_transport(listener, config, transport, shutdown).await
+}
+
+/// Load and probe the configured stages, then serve on `transport` until
+/// `shutdown` completes. Accepted requests finish before this returns. The
+/// listener must be on loopback unless a service bearer or the development
+/// override is configured. Its address takes precedence over `config.listen`.
+/// A TLS listener answers only TLS: plain HTTP fails the handshake.
+pub async fn serve_with_transport(
+    listener: TcpListener,
+    config: &Config,
+    transport: Transport,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
     let address = listener.local_addr()?;
@@ -650,7 +687,15 @@ pub async fn serve_with(
             "a non-loopback listener requires LENS_SERVICE_BEARER_FILE or LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1",
         ));
     }
-    eprintln!("Lens listening on {address}");
+    match &transport.0 {
+        TransportKind::Plain => {
+            eprintln!(
+                "Lens warning: TLS is disabled (LENS_TLS=disabled); the listener serves plain HTTP"
+            );
+            eprintln!("Lens listening on {address} over plain HTTP");
+        }
+        TransportKind::Tls(_) => eprintln!("Lens listening on {address} over TLS"),
+    }
     let owned = config.clone();
     let state = tokio::task::spawn_blocking(move || AppState::from_config(&owned))
         .await
@@ -670,9 +715,19 @@ pub async fn serve_with(
             );
         }
     }
-    axum::serve(listener, router(state, bearer))
-        .with_graceful_shutdown(shutdown)
-        .await
+    let app = router(state, bearer);
+    match transport.0 {
+        TransportKind::Plain => {
+            axum::serve(listener, app)
+                .with_graceful_shutdown(shutdown)
+                .await
+        }
+        TransportKind::Tls(acceptor) => {
+            axum::serve(tls::TlsListener::new(listener, acceptor)?, app)
+                .with_graceful_shutdown(shutdown)
+                .await
+        }
+    }
 }
 
 #[cfg(test)]
