@@ -2,9 +2,10 @@
 
 Facts about Server and Matrix on this page come from their repositories as
 read on 6 December 2026: [iokaio/munarium](https://github.com/iokaio/munarium)
-at `8f85764` and [iokaio/munarium-matrix](https://github.com/iokaio/munarium-matrix)
-at `db9eb6a`. Those repositories are authoritative for their own behaviour and
-may have changed since.
+at tag `v1.5.2` (`1d21c9a`) and at `main` (`de46167`), and
+[iokaio/munarium-matrix](https://github.com/iokaio/munarium-matrix) at tag
+`matrix-clients-v1.5.2` (`8e6d43d`). Those repositories are authoritative for
+their own behaviour and may have changed since.
 
 ## Munarium Server
 
@@ -32,31 +33,50 @@ Server configures Lens as a provider of kind `openai-compatible`, with the Lens
 base URL, an optional `credentialRef` holding the same bearer as
 `LENS_SERVICE_BEARER_FILE`, and the served model names. Inference is off by
 default in Server (`MUNARIUM_INFERENCE=disabled`), and each collection is bound
-and enrolled separately after a probe. The procedure and the provider schema
-are in the Server guide
-[Semantic indexing and reranking through an inference endpoint](https://github.com/iokaio/munarium/blob/8f857641a74a2b83b0316b169763f4e37ee12261/server/docs/guides/inference-endpoints.md).
-Take field names from that guide, not from this page.
+and enrolled separately after a probe. The procedure is in the Server guides
+[Semantic search with Munarium Lens](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/lens.md)
+and
+[inference endpoints](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/inference-endpoints.md).
+Take field names from those guides and from the example in the root README,
+not from this page.
 
 ### Version compatibility
 
-| Lens stage | Server version required | Status on 6 December 2026 |
-|---|---|---|
-| Reranking | 1.5.1 or later | Server 1.5.1 is published |
-| Embedding (768 dimensions) | 1.5.2 or later | Server 1.5.2 is not released; the latest Server tag is `v1.5.1`, whose guide stores only 1,024-dimensional embeddings |
+Server 1.5.2 was published on 6 December 2026 as `iokaio/munarium:1.5.2`.
 
-Source for the requirements: [DOCKERHUB.md](../../DOCKERHUB.md), "Server
-compatibility". Work on Server 1.5.2 and on Lens's compatibility documentation
-(branch `docs/server-1.5.2-compat`) was in progress on other branches when this
-page was written. `DOCKERHUB.md` links to a Server guide at tag `v1.5.2`, which
-did not exist yet. Check the Server repository's current release before
-generating an embedding integration.
+| Lens | Server | Embeddings | Reranking |
+|---|---|---|---|
+| 1.5.2 | 1.5.1 | Not supported: Server 1.5.1 accepts only 1,024-dimensional semantic indexes | Supported |
+| 1.5.2 | 1.5.2 or later | Supported at 768 dimensions | Supported |
+
+Source: root `README.md`,
+[Using Lens with Munarium Server](../../README.md#using-lens-with-munarium-server),
+and [DOCKERHUB.md](../../DOCKERHUB.md), "Server compatibility".
+
+### Binding rules for generated configuration
+
+The README section above holds the complete Server `ProviderConfig` and
+collection binding. Copy them from there. These rules come from the same
+section:
+
+- Use the model names that `/v1/models` advertises. The CPU image serves `gte-modernbert-base-int8` and `gte-reranker-modernbert-base-int8`. With a usable GPU, the CUDA image serves `gte-modernbert-base-f16` and `gte-reranker-modernbert-base-f16`; without one, its automatic mode serves the INT8 names.
+- Set `inference.embedDimensions: 768` in the provider configuration.
+- Omit `embedding.query_instruction`, `embedding.passage_instruction` and `rerank.instruction`. The gte models take plain text.
+- For Server 1.5.1, configure reranking alone: omit `models.embed`, `inference.embedDimensions` and the binding's `embedding` field.
+- Changing the embedding model or its precision requires a new semantic index.
+
+To start both products for a local evaluation, see
+[Running Lens beside Munarium Server](docker.md#running-lens-beside-munarium-server).
 
 ## Munarium Matrix
 
 Lens and Matrix do not call each other. Matrix is the structured-evidence
 service: it registers data sources, runs verified query contracts and seals
-typed evidence into Server. Its README states that it never talks to a model
-provider. Both products integrate only with Server.
+typed evidence into Server. Its
+[README](https://github.com/iokaio/munarium-matrix/blob/matrix-clients-v1.5.2/README.md)
+states that it never talks to a model provider. Both products integrate only
+with Server. Matrix 1.5.2 was published on 6 December 2026 as
+`iokaio/munarium-matrix:1.5.2`.
 
 ## Client libraries
 
@@ -69,19 +89,23 @@ docker pull docker.io/iokaio/munarium-lens:1.5.2
 ```
 
 Applications that want governed search use a Munarium Server client library.
-Server's README lists version 1.5.1 of these packages; they talk to Server, not
+Server's README lists version 1.5.2 of these packages; they talk to Server, not
 to Lens.
 
 | Language | Package | Install |
 |---|---|---|
-| Python | `munarium-client` on PyPI | `pip install munarium-client==1.5.1` |
-| Rust | `munarium-client` on crates.io | `cargo add munarium-client@1.5.1` |
-| .NET | `Ioka.Munarium.Client` on NuGet | `dotnet add package Ioka.Munarium.Client --version 1.5.1` |
-| Java | `io.ioka.munarium:munarium-client` on Maven Central | Add the coordinate with version `1.5.1` |
+| Python | `munarium-client` on PyPI | `pip install munarium-client==1.5.2` |
+| Rust | `munarium-client` on crates.io | `cargo add munarium-client@1.5.2` |
+| .NET | `Ioka.Munarium.Client` on NuGet | `dotnet add package Ioka.Munarium.Client --version 1.5.2` |
+| Java | `io.ioka.munarium:munarium-client` on Maven Central | Add the coordinate with version `1.5.2` |
 
-The package names and version come from the Server README; the install commands
-are the standard ones for each registry and were not run for this page. The
-Server repository's `clients/README.md` is authoritative.
+The package names and version come from the
+[Server README](https://github.com/iokaio/munarium/blob/de46167402647c0be4be8f58b25905deb268bde5/README.md) on
+`main`; the README at tag `v1.5.2` still names 1.5.1. Each registry listed
+version 1.5.2 on 6 December 2026. The install commands are the standard ones
+for each registry and were not run for this page. The Server repository's
+[clients/README.md](https://github.com/iokaio/munarium/blob/v1.5.2/clients/README.md)
+is authoritative.
 
 ## Independent endpoints
 

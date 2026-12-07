@@ -15,11 +15,12 @@ statement. Agents changing this repository must read AGENTS.md first.
 - [Docker image](docs/ai/docker.md): image tags, compose example, ports, volumes, health checks and authentication
 - [HTTP API](docs/ai/api.md): routes, request and response shapes, refusal codes
 - [Configuration](docs/ai/configuration.md): every LENS_* environment variable with default and range
-- [Integration](docs/ai/integration.md): Munarium Server, Munarium Matrix and client libraries
+- [Integration](docs/ai/integration.md): Munarium Server versions and binding, Munarium Matrix and client libraries
 - [Development](docs/ai/development.md): build, test and check commands, and a source map
 
 ## Authoritative references
 
+- [Using Lens with Munarium Server](README.md#using-lens-with-munarium-server): Server compatibility table, two-container evaluation, provider configuration and binding
 - [Endpoint profile](docs/reference/endpoint-profile.md): full wire behaviour
 - [Local development guide](docs/guides/local-development.md): maintained environment variable table and model details
 - [Serving and diagnosis](docs/operations/serving.md): service authentication and startup diagnosis

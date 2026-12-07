@@ -1,6 +1,6 @@
 # Lens history
 
-This page describes Munarium Lens as of 6 December 2026 (`main` at `c16613e`)
+This page describes Munarium Lens as of 6 December 2026 (`main` at `115ef56`)
 and then each significant effort in order. It is drawn from the Git history,
 tags, merged pull requests, the [changelog](../CHANGELOG.md), the
 [decision register](design/decisions.md) and the public Docker Hub tag list.
@@ -58,8 +58,17 @@ Lens ships only as container images at `docker.io/iokaio/munarium-lens`.
 The CPU image supports Linux amd64 and arm64; the CUDA image supports Linux
 amd64. Both versions are signed but carry no SBOM or release-evidence
 attestation; the [release guide](guides/release.md) says attestations start
-with the next release. `main` is one commit past `v1.5.2`; pull request #8 is
-recorded under "Unreleased" in the changelog.
+with the next release. `main` is two commits past `v1.5.2`; pull requests #8
+and #9 are recorded under "Unreleased" in the changelog.
+
+Lens 1.5.2 works with these Munarium Server versions. The
+[repository README](../README.md#using-lens-with-munarium-server) has the
+table, the provider configuration and the collection binding.
+
+| Lens | Server | Embeddings | Reranking |
+|---|---|---|---|
+| 1.5.2 | 1.5.1 | Not supported: Server 1.5.1 requires 1,024 dimensions | Supported |
+| 1.5.2 | 1.5.2 or later | Supported at 768 dimensions | Supported |
 
 ## Chronology
 
@@ -149,15 +158,37 @@ superseded the earlier GHCR, binary archive and GitHub release distribution
 (see "Distribution" in the decision register). No release has been cut from
 this commit.
 
+### 6 December 2026: Server compatibility documentation (#9)
+
+[Pull request #9](https://github.com/iokaio/munarium-lens/pull/9), merged as
+`115ef56` at 21:46, added the section
+[Using Lens with Munarium Server](../README.md#using-lens-with-munarium-server)
+to the repository README: the compatibility table, a two-container Docker Hub
+evaluation walkthrough, and the Server `ProviderConfig` and collection binding
+for the gte models. It added short cross-references to that section in the
+endpoint profile, the serving runbook, the local guide, the model runtime page
+and the artifacts page. It changed no code and no release.
+
+The work followed the release of Server 1.5.2 the same day. The Docker Hub tag
+`iokaio/munarium:1.5.2` was pushed at 19:14 and the GitHub release
+[`v1.5.2`](https://github.com/iokaio/munarium/releases/tag/v1.5.2) was
+published at 20:17. Server 1.5.2 accepts the 768-dimensional embeddings that
+Lens 1.5.2 serves; Server 1.5.1 accepts only 1,024 dimensions and can use the
+Lens reranker alone. Munarium Matrix 1.5.2 followed: its Docker Hub tag
+`iokaio/munarium-matrix:1.5.2` was pushed at 01:18 UTC on 7 December, which is
+6 December in the maintainer's time zone. Matrix does not call Lens.
+
 ### 6 December 2026: documentation reorganisation
 
 This change moved five documents, added this page, a reviewer index and the AI
-docs. The [reorganisation map](reorg-map.md) has the details.
+docs. It was written from `main` at `c16613e` and then merged with `main` at
+`115ef56`, so the text from pull request #9 sits in the moved files. The
+[reorganisation map](reorg-map.md) has the details.
 
 ## In progress and open
 
-- The branch `docs/server-1.5.2-compat` documents compatibility with Server
-  1.5.2 and is not merged. This page does not describe that work.
+- No release has been cut since 1.5.2. The next release will be the first
+  with SBOM and release-evidence attestations.
 - The branch `exp/reranker-eval` holds the historical reranker pilot named in
   the evaluation page and is not merged.
 - Production qualification, the hub export of the wire profile, serving caps

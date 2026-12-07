@@ -8,9 +8,9 @@ start at the [AI-readable docs](ai/README.md).
 
 | Reader | Read in this order |
 |---|---|
-| Evaluator | [Repository README](../README.md), [Docker Hub README](../DOCKERHUB.md), [model runtime and model pair](design/model-runtime.md), [reranker evaluation](design/reranker-eval.md) |
+| Evaluator | [Repository README](../README.md), [Server compatibility and evaluation walkthrough](../README.md#using-lens-with-munarium-server), [Docker Hub README](../DOCKERHUB.md), [model runtime and model pair](design/model-runtime.md), [reranker evaluation](design/reranker-eval.md) |
 | Operator | [Serving and diagnosis](operations/serving.md), [environment variables](guides/local-development.md#reference-backend), [scaling and rollback](operations/scaling.md), [verifying an image](guides/release.md#verify-an-image) |
-| Developer or integrator | [Endpoint profile](reference/endpoint-profile.md), [local development](guides/local-development.md), [design plan](design/design-plan.md), [Contributing](../CONTRIBUTING.md) |
+| Developer or integrator | [Endpoint profile](reference/endpoint-profile.md), [Server provider configuration and binding](../README.md#using-lens-with-munarium-server), [local development](guides/local-development.md), [design plan](design/design-plan.md), [Contributing](../CONTRIBUTING.md) |
 | Security reviewer | [Security policy](../SECURITY.md), [service authentication](operations/serving.md#service-authentication), [artifacts and offline serving](design/artifacts-and-serving.md), [replica membership and admission](design/replication.md), [third-party notices](../THIRD_PARTY_NOTICES.md) |
 | Release reviewer | [Changelog](../CHANGELOG.md), [release guide](guides/release.md), [qualification and release receipts](design/qualification.md), [decision register](design/decisions.md), [history](HISTORY.md) |
 
@@ -19,7 +19,8 @@ start at the [AI-readable docs](ai/README.md).
 The quick start lives outside `docs/`, in the files that GitHub and Docker Hub display.
 
 - [Repository README](../README.md): what Lens is, a one-command local container, and model facts
-- [Docker Hub README](../DOCKERHUB.md): image variants, service configuration, signature verification and Server compatibility
+- [Using Lens with Munarium Server](../README.md#using-lens-with-munarium-server): which Server versions work with Lens 1.5.2, a two-container Docker Hub evaluation, and the Server provider configuration and collection binding
+- [Docker Hub README](../DOCKERHUB.md): image variants, service configuration, signature verification and the Server versions each stage requires
 
 ## Guides
 
@@ -34,6 +35,7 @@ Facts to look up while integrating. [Section index](reference/README.md)
 
 - [Endpoint profile](reference/endpoint-profile.md): routes, request and response shapes, limits and the ordered refusal codes
 - [Environment variables and defaults](guides/local-development.md#reference-backend): the configuration table in the local guide
+- [Server compatibility table](../README.md#using-lens-with-munarium-server): Lens 1.5.2 embeddings need Server 1.5.2 or later; the reranker also works with Server 1.5.1
 - [Pinned model manifests](design/gte-manifests): the four JSON manifests compiled into the binary
 
 ## Operations

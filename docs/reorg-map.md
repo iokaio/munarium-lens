@@ -5,6 +5,14 @@ This map records the documentation reorganisation of 6 December 2026, made from
 a rebase, and to update links from other branches and repositories. Moved files
 changed only in their links. The reader-facing index is [README.md](README.md).
 
+The branch was then merged with `main` at `115ef56` (pull request #9). That
+pull request added no documentation file. Its edits to
+`docs/design/endpoint-profile.md` and `docs/ops/serving.md` are now in
+`docs/reference/endpoint-profile.md` and `docs/operations/serving.md`, with the
+decision register link in the endpoint profile written for the new location.
+Its new section in the root `README.md` stays there, because the Docker Hub
+README and five documentation pages link to it.
+
 ## Sections
 
 The section names match the other Munarium repositories where Lens has content
@@ -12,7 +20,7 @@ for them. A section without a directory points to the files that fill it.
 
 | Section | Location in Lens |
 |---|---|
-| Getting started | Root `README.md` quick start and `DOCKERHUB.md` |
+| Getting started | Root `README.md` quick start and Server compatibility section, and `DOCKERHUB.md` |
 | Guides | `docs/guides/` |
 | Concepts | `docs/design/` (Lens has no separate concept pages) |
 | Reference | `docs/reference/` |

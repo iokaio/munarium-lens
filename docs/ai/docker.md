@@ -1,8 +1,9 @@
 # Using the Docker image in another project
 
 Sources: `Dockerfile`, `Dockerfile.cuda`, `src/config.rs`, `src/lib.rs`,
-[DOCKERHUB.md](../../DOCKERHUB.md), [serving guide](../operations/serving.md),
-and the public Docker Hub tag list read on 6 December 2026.
+[DOCKERHUB.md](../../DOCKERHUB.md), the root `README.md`,
+[serving guide](../operations/serving.md), and the public Docker Hub tag list
+read on 6 December 2026.
 
 ## Images and tags
 
@@ -13,7 +14,8 @@ registry copy.
 |---|---|---|---|
 | `1.5.2`, `1.5`, `latest` | CPU | linux/amd64, linux/arm64 | INT8 embedding and reranker |
 | `1.5.2-cuda`, `1.5-cuda`, `latest-cuda` | CUDA | linux/amd64 | FP16 and INT8 embedding and reranker |
-| `1.5.1`, `1.5.1-cuda` | Earlier release | as above | None baked in |
+| `1.5.1` | Earlier CPU release | linux/amd64, linux/arm64 | None baked in |
+| `1.5.1-cuda` | Earlier CUDA release | linux/amd64 | None baked in |
 
 Pin `1.5.2` or its digest in generated code, not `latest`. To verify the
 signature, follow [Verify an image](../guides/release.md#verify-an-image).
@@ -65,6 +67,21 @@ that configuration to an untrusted network.
 
 Lens speaks plain HTTP. When traffic leaves a private network, terminate TLS in
 front of it.
+
+## Running Lens beside Munarium Server
+
+Lens 1.5.2 embeddings need Server 1.5.2 or later; the reranker also works with
+Server 1.5.1 (see [Integration](integration.md#version-compatibility)). The
+root README's section
+[Using Lens with Munarium Server](../../README.md#using-lens-with-munarium-server)
+has a two-container evaluation: it creates a private Docker network, starts
+`docker.io/iokaio/munarium-lens:1.5.2` on it with the name `lens`, and starts
+`iokaio/munarium:1.5.2` with `MUNARIUM_INFERENCE=enabled`. Copy the commands
+from that section. Three facts matter when adapting them:
+
+- Server reaches Lens at `http://lens:8787/v1`, the container name on the shared network. Lens needs no published port for this.
+- The walkthrough runs Lens without a bearer and Server with a memory store and a public evaluation token. It is for an isolated evaluation and does not create a semantic index.
+- Semantic indexing needs PostgreSQL with pgvector and the registration, binding and enrollment steps in the [Server Lens guide](https://github.com/iokaio/munarium/blob/v1.5.2/server/docs/guides/lens.md). Outside an isolated evaluation, use a service bearer and private TLS.
 
 ## Health and readiness
 
