@@ -29,10 +29,10 @@ gitleaks git . --redact
 git diff --check
 ```
 
-Keep `AGENTS.md` and `CLAUDE.md` byte-identical, use the Apache-2.0 SPDX
+Keep `AGENTS.md` as the only agent instruction file (no `CLAUDE.md`), use the Apache-2.0 SPDX
 header on new source files, and index new design or operator pages. The
 repository check covers relative Markdown targets and documentation indexes,
-source headers, notice presence, guidance parity and likely local artifact
+source headers, notice presence, the absence of `CLAUDE.md` and likely local artifact
 paths. Gitleaks checks for credential patterns. Maintainers review the diff
 for private material beyond those patterns.
 
