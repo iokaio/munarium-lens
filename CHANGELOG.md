@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Document Lens 1.5.2 compatibility and gte binding with Munarium
+  Server 1.5.1 and 1.5.2.
 - Distribute releases only as signed Docker Hub images; SBOM and release evidence attestations start with the next release. Versions 1.5.1 and 1.5.2, including CUDA variants, are signed on Docker Hub without attestations. Their GitHub release drafts were deleted; earlier GHCR copies remain private for the maintainer to delete.
 
 ## 1.5.2 — 2026-12-05

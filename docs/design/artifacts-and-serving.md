@@ -20,6 +20,11 @@ instructions or vector interpretation gets a distinct identity. Key caches,
 readiness, enrollment and routing by the full approved binding. A new embedding
 identity requires a new compatible index.
 
+For the shipped gte pair, bind Server to the names advertised by `/v1/models`
+and omit query, passage and rerank instructions. The 768-dimensional
+embedding needs Server 1.5.2 or later; Server 1.5.1 can use the reranker.
+See the [compatibility and binding example](../../README.md#using-lens-with-munarium-server).
+
 1. Use the bundled models or provide an operator-managed directory and pinned
    manifest digest. Keep operator mounts read-only.
 2. Validate the configured manifest and all referenced bytes before loading.
