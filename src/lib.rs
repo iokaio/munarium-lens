@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Munarium Lens HTTP service: readiness, model discovery, embeddings and
-//! reranking behind per-stage backends. See `docs/design/endpoint-profile.md`.
+//! reranking behind per-stage backends. See `docs/reference/endpoint-profile.md`.
 
 use std::future::Future;
 use std::io;
