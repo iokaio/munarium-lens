@@ -12,7 +12,7 @@
   documentation in `docs/ai/`. `CLAUDE.md` is removed, and the repository
   check rejects it.
 
-## 1.5.3 (unreleased)
+## 1.5.3 — 2026-12-07
 
 - Version aligned with Munarium Server 1.5.3 and Matrix 1.5.3. No serving,
   model or API changes.
@@ -22,7 +22,7 @@
   and AI-readable pages.
 - Document Lens 1.5.2 compatibility and gte binding with Munarium
   Server 1.5.1 and 1.5.2.
-- Distribute releases only as signed Docker Hub images; SBOM and release evidence attestations start with the next release. Versions 1.5.1 and 1.5.2, including CUDA variants, are signed on Docker Hub without attestations. Their GitHub release drafts were deleted; earlier GHCR copies remain private for the maintainer to delete.
+- Distribute releases only as signed Docker Hub images; SBOM and release evidence attestations start with this release. Versions 1.5.1 and 1.5.2, including CUDA variants, are signed on Docker Hub without attestations. Their GitHub release drafts were deleted; earlier GHCR copies remain private for the maintainer to delete.
 
 ## 1.5.2 — 2026-12-05
 

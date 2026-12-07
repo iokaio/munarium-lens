@@ -99,7 +99,7 @@ recorded in the [decision register](../design/decisions.md)). A backend may stil
 the effective input in its model's fixed template, which is part of the served
 identity and counted in `usage`.
 
-For Lens 1.5.2's gte models, omit all three instructions in the Server
+For Lens 1.5.3's gte models, omit all three instructions in the Server
 binding. Server 1.5.1 can use the reranker but cannot store the embedder's
 768-dimensional vectors; embeddings require Server 1.5.2 or later. The
 [compatibility and binding example](../../README.md#using-lens-with-munarium-server)

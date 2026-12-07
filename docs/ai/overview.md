@@ -73,7 +73,7 @@ Preserve these when changing Lens or building on it.
 - INT8 embeddings differ from FP32: cosine agreement of 0.95860 to 0.98377 on five synthetic inputs. Source: [local development guide](../guides/local-development.md#gte-models).
 - Lens does not terminate TLS, reads no caller deadline header, exposes no metrics endpoint and caches nothing. Queue wait is bounded by `LENS_QUEUE_TIMEOUT_MS`. Source: `src/lib.rs`, [endpoint profile](../reference/endpoint-profile.md).
 - The wire profile is marked "proposed" until the platform hub exports it. Source: [endpoint profile](../reference/endpoint-profile.md).
-- Versions 1.5.1 and 1.5.2 are signed but have no SBOM or release-evidence attestation. Source: [release guide](../guides/release.md).
+- Versions 1.5.1 and 1.5.2 are signed but have no SBOM or release-evidence attestation. Version 1.5.3 has both. Source: [release guide](../guides/release.md).
 - Windows CUDA binaries are not packaged, and the CUDA image is Linux amd64 only.
 - Training-data provenance review of the gte models is pending; the maintainer accepted shipping before it. Both model cards declare Apache-2.0. Source: [model runtime](../design/model-runtime.md).
 - `SECURITY.md` and `SUPPORT.md` still describe Lens as a loopback-only scaffold. Rely on the code and the pages above for current behaviour.
