@@ -5,9 +5,13 @@ is the [endpoint profile](../reference/endpoint-profile.md); the implementation
 is `src/lib.rs` and the tests are `tests/reference.rs` and `tests/scaffold.rs`.
 The profile is marked "proposed" until the platform hub exports it.
 
-Base URL: `http://<host>:8787`. Paths are absolute; do not append `/v1` twice.
-Lens serves plain HTTP/1.1. There is no OpenAPI or protobuf definition in this
-repository.
+Base URL: `https://<host>:8787` from Lens 1.6.0, where `<host>` is a name the
+listener's certificate lists; `http://<host>:8787` only when the listener sets
+`LENS_TLS=disabled`, and for Lens 1.5.3 and earlier. Paths are absolute; do not
+append `/v1` twice. Lens serves HTTP/1.1, over TLS with ALPN `http/1.1` by
+default. A TLS port does not answer plain HTTP. In the examples, `ca.crt` is the
+CA that signed the listener's certificate. There is no OpenAPI or protobuf
+definition in this repository.
 
 ## Routes
 
@@ -44,9 +48,9 @@ array of strings. A bare string, `encoding_format`, `dimensions`, `user` and
 any other field are refused with 400 `invalid_request`.
 
 ```sh
-curl -s -H "Content-Type: application/json" \
+curl -s --cacert ca.crt -H "Content-Type: application/json" \
   -d '{"model":"gte-modernbert-base-int8","input":["An orchard grows fruit."]}' \
-  http://127.0.0.1:8787/v1/embeddings
+  https://localhost:8787/v1/embeddings
 ```
 
 Response:
@@ -68,9 +72,9 @@ Request: exactly `model`, a non-empty `query` string and a non-empty
 document is always scored.
 
 ```sh
-curl -s -H "Content-Type: application/json" \
+curl -s --cacert ca.crt -H "Content-Type: application/json" \
   -d '{"model":"gte-reranker-modernbert-base-int8","query":"What grows in an orchard?","documents":["A library lends books.","An orchard grows fruit."]}' \
-  http://127.0.0.1:8787/v1/rerank
+  https://localhost:8787/v1/rerank
 ```
 
 Response from the 1.5.3 CPU image:

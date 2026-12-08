@@ -74,13 +74,13 @@ deny = [
     { crate = "reqwest" },
     { crate = "aws-lc-rs" },
     { crate = "aws-lc-sys" },
-    # Serving has no model downloader, HTTP client or TLS stack.
+    # Serving has no model downloader, no HTTP client and no root store.
+    # rustls, rustls-webpki and ring are admitted for the TLS listener only
+    # (maintainer decision Q20, 7 December 2026): Lens accepts connections and
+    # makes none, so it needs no client and no compiled-in public roots.
     { crate = "ureq" },
     { crate = "ureq-proto" },
-    { crate = "rustls" },
-    { crate = "rustls-webpki" },
     { crate = "webpki-roots" },
-    { crate = "ring" },
 ]
 
 [sources]

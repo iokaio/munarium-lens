@@ -1,6 +1,6 @@
 # Using the Docker image in another project
 
-Sources: `Dockerfile`, `Dockerfile.cuda`, `src/config.rs`, `src/lib.rs`,
+Sources: `Dockerfile`, `Dockerfile.cuda`, `src/config.rs`, `src/lib.rs`, `src/tls.rs`,
 [DOCKERHUB.md](../../DOCKERHUB.md), the root `README.md`,
 [serving guide](../operations/serving.md), and the public Docker Hub tag list
 read on 7 December 2026.
@@ -37,7 +37,8 @@ follow [Verify an image](../guides/release.md#verify-an-image).
 - Sets `LENS_EMBEDDING_BACKEND=gte` and `LENS_RERANKING_BACKEND=gte`, and loads the models baked in at `/models`.
 - Listens on `127.0.0.1:8787` **inside the container** unless `LENS_HOST` is set. A container that must accept traffic from other containers or a published port needs `LENS_HOST=0.0.0.0`.
 - With a non-loopback `LENS_HOST`, startup fails unless `LENS_SERVICE_BEARER_FILE` is set or `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1` is set.
-- Needs no volume and no outbound network access.
+- From 1.6.0, serves HTTPS and does not start without `LENS_TLS_CERT_FILE` and `LENS_TLS_KEY_FILE`, unless `LENS_TLS=disabled` is set. The 1.5.3 image serves plain HTTP and ignores these settings. See [HTTPS from 1.6.0](#https-from-160).
+- Needs no outbound network access. From 1.6.0 it needs the certificate and key mounted; 1.5.3 needs no volume.
 - Logs to standard error, without request content.
 
 ## Minimal compose example with authentication
@@ -75,8 +76,64 @@ For an isolated local experiment without a bearer, replace the two bearer
 settings with `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK: "1"`. Do not expose
 that configuration to an untrusted network.
 
-Lens speaks plain HTTP. When traffic leaves a private network, terminate TLS in
-front of it.
+The 1.5.3 image speaks plain HTTP only. When its traffic leaves a private
+network, terminate TLS in front of it.
+
+## HTTPS from 1.6.0
+
+From Lens 1.6.0 the image serves HTTPS by default, and an image started with
+the 1.5.3 settings above stops at startup with an error that names
+`LENS_TLS_CERT_FILE` and the `LENS_TLS=disabled` opt-out. Add the certificate
+settings in the same change that moves the tag to 1.6.0.
+
+Get a certificate whose names include the host name callers use (`lens` on a
+Compose network, `localhost` on the host), with its key and the CA that signed
+it. Use the organization's authority, the set from Munarium Server's
+`munarium-server tls-init`, or for a local stack a throwaway set from this
+repository:
+
+```sh
+python scripts/generate_tls.py --out tls
+```
+
+User 65532 inside the container must be able to read both files. On a Linux
+host, `sudo chown 65532:65532 tls/lens.key` keeps the key private to that user;
+Docker Desktop bind mounts are readable as they are. Never commit `tls/`.
+
+```yaml
+services:
+  lens:
+    image: docker.io/iokaio/munarium-lens:1.6.0
+    environment:
+      LENS_HOST: "0.0.0.0"
+      LENS_SERVICE_BEARER_FILE: /run/secrets/lens_bearer
+      LENS_TLS_CERT_FILE: /run/secrets/lens_cert
+      LENS_TLS_KEY_FILE: /run/secrets/lens_key
+    secrets:
+      - lens_bearer
+      - lens_cert
+      - lens_key
+    ports:
+      - "127.0.0.1:8787:8787"
+
+secrets:
+  lens_bearer:
+    file: ./lens-bearer.txt
+  lens_cert:
+    file: ./tls/lens.crt
+  lens_key:
+    file: ./tls/lens.key
+```
+
+Callers trust `tls/ca.crt` and use `https://lens:8787` on the Compose network,
+or `https://localhost:8787` from the host. The port does not answer plain
+HTTP. Server takes the CA in `MUNARIUM_CA_BUNDLE_FILE`.
+
+To keep plain HTTP on 1.6.0, for example behind a load balancer that
+terminates TLS on a trusted network, set `LENS_TLS: "disabled"` and no
+certificate setting. Lens logs a warning at startup, and Server then needs
+`MUNARIUM_OUTBOUND_TLS=optional` to call its `http://` address. The rules
+are in the [serving guide](../operations/serving.md#tls).
 
 ## Running Lens beside Munarium Server
 
@@ -89,7 +146,7 @@ has a two-container evaluation: it creates a private Docker network, starts
 `iokaio/munarium:1.5.3` with `MUNARIUM_INFERENCE=enabled`. Copy the commands
 from that section. Three facts matter when adapting them:
 
-- Server reaches Lens at `http://lens:8787/v1`, the container name on the shared network. Lens needs no published port for this.
+- Server reaches Lens 1.5.3 at `http://lens:8787/v1`, the container name on the shared network. Lens needs no published port for this. From 1.6.0 the address is `https://lens:8787/v1`, the certificate must name `lens`, and Server must trust its CA.
 - The walkthrough runs Lens without a bearer and Server with a memory store and a public evaluation token. It is for an isolated evaluation and does not create a semantic index.
 - Semantic indexing needs PostgreSQL with pgvector and the registration, binding and enrollment steps in the [Server Lens guide](https://github.com/iokaio/munarium/blob/3518883efcede1edb07bdf4dbf94db9618cfad03/server/docs/guides/lens.md). Outside an isolated evaluation, use a service bearer and private TLS.
 
@@ -106,13 +163,17 @@ work. Probe from the calling service or the orchestrator's HTTP probe instead,
 and have the caller retry until `/readyz` returns 200. Models load before
 readiness, so allow for startup time; no figure is published.
 
-Check a running service:
+Check a running 1.6.0 service over HTTPS (for 1.5.3, use
+`http://127.0.0.1:8787` without `--cacert`):
 
 ```sh
-curl -i http://127.0.0.1:8787/healthz
-curl -s -H "Authorization: Bearer $(cat lens-bearer.txt)" http://127.0.0.1:8787/readyz
-curl -s -H "Authorization: Bearer $(cat lens-bearer.txt)" http://127.0.0.1:8787/v1/models
+curl -i --cacert tls/ca.crt https://localhost:8787/healthz
+curl -s --cacert tls/ca.crt -H "Authorization: Bearer $(cat lens-bearer.txt)" https://localhost:8787/readyz
+curl -s --cacert tls/ca.crt -H "Authorization: Bearer $(cat lens-bearer.txt)" https://localhost:8787/v1/models
 ```
+
+An orchestrator's HTTPS probe works against the TLS port; a plain HTTP probe
+does not.
 
 Read the served model names from `/v1/models` or `/readyz` and use them
 verbatim in requests. On the CPU image they are `gte-modernbert-base-int8` and

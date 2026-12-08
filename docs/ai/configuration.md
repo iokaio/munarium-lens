@@ -16,6 +16,22 @@ maintained table is in the
 | `LENS_SERVICE_BEARER_FILE` | unset | Path to a file holding 64 lowercase hexadecimal characters, with an optional final LF or CRLF. When set, all routes except `/healthz` require that bearer. An unreadable or malformed file stops startup. |
 | `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK` | `0` | `0` or `1`. `1` permits a non-loopback listener without a bearer, for isolated development only. A configured bearer still applies. |
 
+## Transport (from 1.6.0)
+
+| Variable | Default | Accepted values and effect |
+|---|---|---|
+| `LENS_TLS` | `enabled` | `enabled` or `disabled`. Any other value stops startup. `disabled` is the only way to serve plain HTTP; Lens then logs a warning at startup. |
+| `LENS_TLS_CERT_FILE` | unset | Path to a PEM file holding the leaf certificate first, then any intermediates. Required unless `LENS_TLS=disabled`; setting it with `disabled` stops startup. |
+| `LENS_TLS_KEY_FILE` | unset | Path to a PEM file holding one private key that matches the leaf. Required unless `LENS_TLS=disabled`; setting it with `disabled` stops startup. |
+
+With TLS enabled, a missing, unreadable, non-PEM or over 1 MiB file, or a key
+that does not match the certificate, stops startup with a message that names
+the setting. Lens checks the files before it binds the port or loads a model.
+The listener offers TLS 1.2 and 1.3 with ALPN `http/1.1` and does not answer
+plain HTTP. Lens makes no outbound call, so there is no CA bundle setting.
+Source: `src/config.rs`, `src/tls.rs`,
+[serving guide](../operations/serving.md#tls).
+
 ## Stages, device and models
 
 | Variable | Default | Accepted values and effect |

@@ -4,7 +4,8 @@ Munarium Lens is the optional self-hosted embedding and reranking endpoint for
 [Munarium Server](https://github.com/iokaio/munarium). The default build includes
 the gte ModernBERT pair through ONNX Runtime and the
 synthetic reference backend. Release artifacts enable both stages from bundled
-models. The listener is loopback-only. Production qualification is pending.
+models. The listener is loopback-only by default and, from 1.6.0, serves HTTPS.
+Production qualification is pending.
 
 CPU inference uses INT8; CUDA FP16 has passed a single-host pilot but remains
 subject to production qualification. A
@@ -34,6 +35,16 @@ field with the running Lens release. Server 1.6.0's live inference check
 shows it; an earlier Lens omits the field, and Server reports "version not
 reported". The field is additive and changes nothing else in the response.
 
+From Lens 1.6.0, Lens serves HTTPS by default and does not start without a
+certificate and key in `LENS_TLS_CERT_FILE` and `LENS_TLS_KEY_FILE`; Lens
+1.5.3 serves plain HTTP. Server then calls `https://lens:8787/v1`, with a
+certificate that names `lens` and its CA in Server's `MUNARIUM_CA_BUNDLE_FILE`.
+`LENS_TLS=disabled` keeps plain HTTP explicitly, and Server then needs
+`MUNARIUM_OUTBOUND_TLS=optional`. Change these settings in the same step that
+moves the image tag. The [serving guide](docs/operations/serving.md#tls) has
+the rules and the [Docker page](docs/ai/docker.md#https-from-160) a Compose
+example. The commands below use the published 1.5.3 images.
+
 For a temporary local startup, place both containers on a private Docker
 network. This uses the Server container guide's memory store and public
 evaluation token; it does not create a semantic index.
@@ -55,7 +66,7 @@ with `docker network rm lens-evaluation`. For semantic indexing,
 use PostgreSQL with pgvector, a builder and management credentials; register and
 probe the provider, bind a collection, build its index and enroll it as shown
 in the [Server Lens guide](https://github.com/iokaio/munarium/blob/3518883efcede1edb07bdf4dbf94db9618cfad03/server/docs/guides/lens.md).
-Use a service bearer and private TLS outside an isolated evaluation.
+Use a service bearer and TLS outside an isolated evaluation.
 
 For the CPU image, configure this Server `ProviderConfig` and collection binding:
 
@@ -74,6 +85,8 @@ spec:
   budgets:
     dailyTotalTokens: 2000000
 ```
+
+With Lens 1.6.0 serving TLS, the endpoint is `https://lens:8787/v1`.
 
 ```json
 {
@@ -109,7 +122,9 @@ docker run --rm -p 127.0.0.1:8787:8787 -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTH
 The Linux amd64 `1.5.3-cuda` variant includes FP16 and INT8 models; add `--gpus all` to
 use FP16 on a usable GPU, or omit it for CPU INT8. The unauthenticated override
 above is for local development. For service access, use a service bearer and
-private TLS as described in the [serving guide](docs/operations/serving.md). Containers
+TLS as described in the [serving guide](docs/operations/serving.md). From
+1.6.0 the image needs a certificate and key, or `LENS_TLS=disabled`, to start;
+see [HTTPS from 1.6.0](docs/ai/docker.md#https-from-160). Containers
 need `LENS_HOST=0.0.0.0` to accept forwarded connections; the host port can
 remain restricted to loopback.
 

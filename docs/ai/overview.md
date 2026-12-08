@@ -64,6 +64,7 @@ Preserve these when changing Lens or building on it.
 - **No instruction prefixes.** Lens embeds and scores each string as sent. Server owns any query or passage instruction. Source: [decision register](../design/decisions.md), "Instruction prefixes".
 - **Whole results only.** Rerank returns every input index exactly once. Embedding returns one row per input in input order. A backend fault returns 500 `inference_failed` with no partial result.
 - **Loopback by default.** The listener is `127.0.0.1:8787` unless configured otherwise.
+- **HTTPS by default.** From 1.6.0 the listener serves TLS with the certificate and key in `LENS_TLS_CERT_FILE` and `LENS_TLS_KEY_FILE`, and does not start without them unless `LENS_TLS=disabled` says so. The TLS port never answers plain HTTP. Source: `src/tls.rs`, `src/config.rs`.
 
 ## Limits and known gaps
 
@@ -71,7 +72,7 @@ Preserve these when changing Lens or building on it.
 - Default request and queue limits are placeholders, not measured capacity. Memory and throughput figures are not published.
 - Inputs longer than `LENS_MAX_INPUT_TOKENS` (default 512, model maximum 8,192) are refused, not truncated.
 - INT8 embeddings differ from FP32: cosine agreement of 0.95860 to 0.98377 on five synthetic inputs. Source: [local development guide](../guides/local-development.md#gte-models).
-- Lens does not terminate TLS, reads no caller deadline header, exposes no metrics endpoint and caches nothing. Queue wait is bounded by `LENS_QUEUE_TIMEOUT_MS`. Source: `src/lib.rs`, [endpoint profile](../reference/endpoint-profile.md).
+- Lens makes no outbound connection and has no CA bundle; it reads its certificate once at startup and has no reload. It reads no caller deadline header, exposes no metrics endpoint and caches nothing. Queue wait is bounded by `LENS_QUEUE_TIMEOUT_MS`. Source: `src/lib.rs`, [endpoint profile](../reference/endpoint-profile.md).
 - The wire profile is marked "proposed" until the platform hub exports it. Source: [endpoint profile](../reference/endpoint-profile.md).
 - Versions 1.5.1 and 1.5.2 are signed but have no SBOM or release-evidence attestation. Version 1.5.3 has both. Source: [release guide](../guides/release.md).
 - Windows CUDA binaries are not packaged, and the CUDA image is Linux amd64 only.

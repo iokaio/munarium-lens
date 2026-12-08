@@ -58,6 +58,16 @@ operations and the refusals against the reference backend.
 **Routes.** Paths are absolute; a Server base URL ending in `/v1` must not
 append `/v1` again.
 
+**Transport.** From Lens 1.6.0 every route is served over HTTPS by default:
+TLS 1.2 or 1.3, ALPN `http/1.1` only, with the certificate and key named by
+`LENS_TLS_CERT_FILE` and `LENS_TLS_KEY_FILE`. The TLS port does not answer
+plain HTTP. A listener serves plain HTTP only with `LENS_TLS=disabled`, as
+Lens 1.5.3 and earlier did. The routes, bodies, refusals and the bearer rule
+are the same on both transports; the certificate authenticates the listener
+and the bearer still authenticates the caller. A Server base URL is therefore
+`https://<host>:8787/v1`, and the host must be a name the certificate lists.
+See the [serving guide](../operations/serving.md#tls).
+
 | Route | Result |
 |---|---|
 | `GET /healthz` | 204, no body. Process liveness only. |

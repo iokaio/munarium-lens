@@ -30,6 +30,10 @@ __pycache__/
 *.local.toml
 *.pem
 *.key
+# Certificates and the throwaway sets from scripts/generate_tls.py are
+# generated per stack or test run and are never committed.
+*.crt
+/tls/
 *.pfx
 *.p12
 *.safetensors

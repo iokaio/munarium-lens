@@ -278,14 +278,23 @@ jobs:
           docker cp "$cid:/models" image-models
           docker rm "$cid"
           python3 scripts/verify_baked_models.py --root image-models --precision int8
-          docker run -d --name lens-smoke --network host -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 lens:certify
-          trap 'docker rm -f lens-smoke >/dev/null 2>&1 || true' EXIT
+          # Lens serves TLS by default: smoke it over HTTPS with a throwaway set.
+          tls="$RUNNER_TEMP/lens-smoke-tls"
+          python3 scripts/generate_tls.py --out "$tls" --days 1
+          # The image runs as 65532:65532; only that user may read the key.
+          sudo chown 65532:65532 "$tls/lens.key"
+          docker run -d --name lens-smoke --network host -v "$tls:/run/lens-tls:ro" -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 -e LENS_TLS_CERT_FILE=/run/lens-tls/lens.crt -e LENS_TLS_KEY_FILE=/run/lens-tls/lens.key lens:certify
+          trap 'docker rm -f lens-smoke >/dev/null 2>&1 || true; sudo rm -rf "$tls"' EXIT
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null; then break; fi
+            if curl --fail --silent --cacert "$tls/ca.crt" https://localhost:8787/healthz >/dev/null; then break; fi
             sleep 1
           done
-          curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null
-          python3 scripts/release_model_smoke.py --url http://127.0.0.1:8787
+          curl --fail --silent --cacert "$tls/ca.crt" https://localhost:8787/healthz >/dev/null
+          if curl --silent --max-time 5 http://127.0.0.1:8787/healthz >/dev/null; then
+            echo 'Lens answered plain HTTP on its TLS port' >&2
+            exit 1
+          fi
+          python3 scripts/release_model_smoke.py --url https://localhost:8787 --ca-file "$tls/ca.crt"
           archive="$RUNNER_TEMP/trivy.tar.gz"
           curl -fsSL -o "$archive" "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-${TRIVY_ARCH}.tar.gz"
           echo "$TRIVY_SHA  $archive" | sha256sum -c -
@@ -330,14 +339,23 @@ jobs:
           docker cp "$cid:/models" image-models
           docker rm "$cid"
           python3 scripts/verify_baked_models.py --root image-models
-          docker run -d --name lens-cuda-smoke --network host -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 lens:cuda-certify
-          trap 'docker rm -f lens-cuda-smoke >/dev/null 2>&1 || true' EXIT
+          # Lens serves TLS by default: smoke it over HTTPS with a throwaway set.
+          tls="$RUNNER_TEMP/lens-cuda-smoke-tls"
+          python3 scripts/generate_tls.py --out "$tls" --days 1
+          # The image runs as 65532:65532; only that user may read the key.
+          sudo chown 65532:65532 "$tls/lens.key"
+          docker run -d --name lens-cuda-smoke --network host -v "$tls:/run/lens-tls:ro" -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 -e LENS_TLS_CERT_FILE=/run/lens-tls/lens.crt -e LENS_TLS_KEY_FILE=/run/lens-tls/lens.key lens:cuda-certify
+          trap 'docker rm -f lens-cuda-smoke >/dev/null 2>&1 || true; sudo rm -rf "$tls"' EXIT
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null; then break; fi
+            if curl --fail --silent --cacert "$tls/ca.crt" https://localhost:8787/healthz >/dev/null; then break; fi
             sleep 1
           done
-          curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null
-          python3 scripts/release_model_smoke.py --url http://127.0.0.1:8787
+          curl --fail --silent --cacert "$tls/ca.crt" https://localhost:8787/healthz >/dev/null
+          if curl --silent --max-time 5 http://127.0.0.1:8787/healthz >/dev/null; then
+            echo 'Lens answered plain HTTP on its TLS port' >&2
+            exit 1
+          fi
+          python3 scripts/release_model_smoke.py --url https://localhost:8787 --ca-file "$tls/ca.crt"
           archive="$RUNNER_TEMP/trivy-cuda.tar.gz"
           curl -fsSL -o "$archive" 'https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-64bit.tar.gz'
           echo 'c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6  '"$archive" | sha256sum -c -
@@ -512,14 +530,23 @@ jobs:
             cosign verify-attestation --check-claims=true --type "$predicate" --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" "$image"
           done
           docker pull "$image"
-          docker run -d --name lens-pulled --network host -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 "$image"
-          trap 'docker rm -f lens-pulled >/dev/null 2>&1 || true' EXIT
+          # Lens serves TLS by default: smoke it over HTTPS with a throwaway set.
+          tls="$RUNNER_TEMP/lens-pulled-tls"
+          python3 scripts/generate_tls.py --out "$tls" --days 1
+          # The image runs as 65532:65532; only that user may read the key.
+          sudo chown 65532:65532 "$tls/lens.key"
+          docker run -d --name lens-pulled --network host -v "$tls:/run/lens-tls:ro" -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 -e LENS_TLS_CERT_FILE=/run/lens-tls/lens.crt -e LENS_TLS_KEY_FILE=/run/lens-tls/lens.key "$image"
+          trap 'docker rm -f lens-pulled >/dev/null 2>&1 || true; sudo rm -rf "$tls"' EXIT
           for attempt in $(seq 1 30); do
-            if curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null; then break; fi
+            if curl --fail --silent --cacert "$tls/ca.crt" https://localhost:8787/healthz >/dev/null; then break; fi
             sleep 1
           done
-          curl --fail --silent http://127.0.0.1:8787/healthz >/dev/null
-          python3 scripts/release_model_smoke.py --url http://127.0.0.1:8787
+          curl --fail --silent --cacert "$tls/ca.crt" https://localhost:8787/healthz >/dev/null
+          if curl --silent --max-time 5 http://127.0.0.1:8787/healthz >/dev/null; then
+            echo 'Lens answered plain HTTP on its TLS port' >&2
+            exit 1
+          fi
+          python3 scripts/release_model_smoke.py --url https://localhost:8787 --ca-file "$tls/ca.crt"
           archive="$RUNNER_TEMP/trivy-pulled.tar.gz"
           curl -fsSL -o "$archive" "https://github.com/aquasecurity/trivy/releases/download/v0.77.0/trivy_0.77.0_Linux-${TRIVY_ARCH}.tar.gz"
           echo "$TRIVY_SHA  $archive" | sha256sum -c -

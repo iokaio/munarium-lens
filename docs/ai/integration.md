@@ -31,7 +31,12 @@ How Server uses the two stages:
 
 Server configures Lens as a provider of kind `openai-compatible`, with the Lens
 base URL, an optional `credentialRef` holding the same bearer as
-`LENS_SERVICE_BEARER_FILE`, and the served model names. Inference is off by
+`LENS_SERVICE_BEARER_FILE`, and the served model names. From Lens 1.6.0 the
+base URL is `https://` with a host name the Lens certificate lists, and Server
+trusts the CA through `MUNARIUM_CA_BUNDLE_FILE`; a Lens that sets
+`LENS_TLS=disabled` is reached over `http://` only when Server sets
+`MUNARIUM_OUTBOUND_TLS=optional` (see the
+[serving guide](../operations/serving.md#tls)). Inference is off by
 default in Server (`MUNARIUM_INFERENCE=disabled`), and each collection is bound
 and enrolled separately after a probe. The procedure is in the Server guides
 [Semantic search with Munarium Lens](https://github.com/iokaio/munarium/blob/3518883efcede1edb07bdf4dbf94db9618cfad03/server/docs/guides/lens.md)

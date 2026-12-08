@@ -39,11 +39,16 @@ git diff --check
 Run the service with the reference backend and probe it:
 
 ```sh
+python scripts/generate_tls.py --out tls
+export LENS_TLS_CERT_FILE=tls/lens.crt LENS_TLS_KEY_FILE=tls/lens.key
 LENS_EMBEDDING_BACKEND=reference LENS_RERANKING_BACKEND=reference cargo run --locked --offline
-curl -s http://127.0.0.1:8787/readyz
-curl -s -H "Content-Type: application/json" --data-binary @tests/fixtures/reference-embed.json http://127.0.0.1:8787/v1/embeddings
-curl -s -H "Content-Type: application/json" --data-binary @tests/fixtures/reference-rerank.json http://127.0.0.1:8787/v1/rerank
+curl -s --cacert tls/ca.crt https://localhost:8787/readyz
+curl -s --cacert tls/ca.crt -H "Content-Type: application/json" --data-binary @tests/fixtures/reference-embed.json https://localhost:8787/v1/embeddings
+curl -s --cacert tls/ca.crt -H "Content-Type: application/json" --data-binary @tests/fixtures/reference-rerank.json https://localhost:8787/v1/rerank
 ```
+
+`tls/` is ignored by Git; never commit a certificate or key. `LENS_TLS=disabled`
+with no file settings serves plain HTTP instead.
 
 Build a local CPU image. The first two commands download the pinned models and
 the ONNX Runtime package and verify them; choose any directories outside the
@@ -80,6 +85,7 @@ file in `docs/design/gte-manifests/`, and it reads
 |---|---|
 | Process entry, signals, shutdown | `src/main.rs` |
 | Routes, validation order, refusal codes, readiness body, startup probes | `src/lib.rs` |
+| TLS listener: certificate and key loading, handshakes, ALPN | `src/tls.rs` |
 | Environment variables, defaults and ranges | `src/config.rs` |
 | Bearer file format and constant-time check | `src/service_auth.rs` |
 | Execution slots and queue | `src/admission.rs` |
@@ -89,6 +95,8 @@ file in `docs/design/gte-manifests/`, and it reads
 | Manifest schema and file verification | `src/manifest.rs` |
 | Pinned manifests, compiled into the binary | `docs/design/gte-manifests/*.json` |
 | HTTP behaviour tests | `tests/scaffold.rs`, `tests/reference.rs`, fixtures in `tests/fixtures/` |
+| TLS tests, with a certificate set generated per run | `tests/tls.rs` |
+| Throwaway certificate set for local stacks and release smoke tests | `scripts/generate_tls.py` |
 | Crate version, features (`gte` default, `cuda`), dependency pins | `Cargo.toml`, `Cargo.lock` |
 | Toolchain pin | `rust-toolchain.toml` |
 | Dependency policy | `deny.toml` |
