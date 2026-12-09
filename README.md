@@ -21,51 +21,56 @@ and [pilot](docs/design/reranker-eval.md).
 ## Using Lens with Munarium Server
 
 Server can use Lens for semantic retrieval and reranking of authorized
-candidates. Lens 1.5.3 serves 768-dimensional embeddings; Server 1.5.1 accepts
+candidates. Lens 1.6.0 serves 768-dimensional embeddings; Server 1.5.1 accepts
 only 1,024-dimensional semantic indexes. Server 1.5.2 and later accept 64 to
 4,096.
 
 | Lens | Server | Embeddings | Reranking |
 |---|---|---|---|
-| 1.5.2 or 1.5.3 | 1.5.1 | Not supported: Server requires 1,024 dimensions | Supported |
-| 1.5.2 or 1.5.3 | 1.5.2 or later | Supported at 768 dimensions | Supported |
+| 1.5.2, 1.5.3 or 1.6.0 | 1.5.1 | Not supported: Server requires 1,024 dimensions | Supported |
+| 1.5.2, 1.5.3 or 1.6.0 | 1.5.2 or later | Supported at 768 dimensions | Supported |
+
+The current images are Lens 1.6.0, Server 1.6.0 and Matrix 1.6.0.
+Matrix sends structured evidence to Server and has no direct Lens connection.
+See the [integration guide](docs/ai/integration.md) for the Server and Matrix
+image digests and the [Lens release record](docs/guides/release.md) for the
+CPU and CUDA digests.
 
 From Lens 1.6.0, a ready `/readyz` response carries a top-level `version`
 field with the running Lens release. Server 1.6.0's live inference check
 shows it; an earlier Lens omits the field, and Server reports "version not
 reported". The field is additive and changes nothing else in the response.
 
-From Lens 1.6.0, Lens serves HTTPS by default and does not start without a
-certificate and key in `LENS_TLS_CERT_FILE` and `LENS_TLS_KEY_FILE`; Lens
-1.5.3 serves plain HTTP. Server then calls `https://lens:8787/v1`, with a
-certificate that names `lens` and its CA in Server's `MUNARIUM_CA_BUNDLE_FILE`.
-`LENS_TLS=disabled` keeps plain HTTP explicitly, and Server then needs
-`MUNARIUM_OUTBOUND_TLS=optional`. Change these settings in the same step that
-moves the image tag. The [serving guide](docs/operations/serving.md#tls) has
-the rules and the [Docker page](docs/ai/docker.md#https-from-160) a Compose
-example. The commands below use the published 1.5.3 images.
+Lens 1.6.0 serves HTTPS by default and requires a certificate and key in
+`LENS_TLS_CERT_FILE` and `LENS_TLS_KEY_FILE`. Server calls
+`https://lens:8787/v1` and trusts the CA through `MUNARIUM_CA_BUNDLE_FILE`.
+See the [serving guide](docs/operations/serving.md#tls) for the certificate
+requirements and the [Docker page](docs/ai/docker.md#https-from-160) for a
+Compose example.
 
-For a temporary local startup, place both containers on a private Docker
-network. This uses the Server container guide's memory store and public
-evaluation token; it does not create a semantic index.
+For a temporary local evaluation, place both 1.6.0 containers on a private
+Docker network. This example uses explicit plain HTTP opt-outs on both
+services, a memory store and a public evaluation token. It does not create
+a semantic index.
 
 ```sh
 docker network create lens-evaluation
 docker run -d --rm --name lens --network lens-evaluation \
-  -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 \
-  docker.io/iokaio/munarium-lens:1.5.3
+  -e LENS_HOST=0.0.0.0 -e LENS_TLS=disabled -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 \
+  docker.io/iokaio/munarium-lens:1.6.0
 docker run --rm --name munarium-evaluation --network lens-evaluation \
   -p 127.0.0.1:8080:8080 -p 127.0.0.1:50051:50051 \
-  -e MUNARIUM_STORE=memory -e MUNARIUM_AUTH_MODE=static \
+  -e MUNARIUM_STORE=memory -e MUNARIUM_SOURCE_STORE=mem -e MUNARIUM_AUTH_MODE=static \
   -e MUNARIUM_STATIC_TOKENS=evaluation-token:evaluation:rw \
-  -e MUNARIUM_INFERENCE=enabled iokaio/munarium:1.5.3
+  -e MUNARIUM_TLS=disabled -e MUNARIUM_OUTBOUND_TLS=optional \
+  -e MUNARIUM_INFERENCE=enabled docker.io/iokaio/munarium:1.6.0
 ```
 
 After stopping Server, stop Lens with `docker stop lens` and remove the network
 with `docker network rm lens-evaluation`. For semantic indexing,
 use PostgreSQL with pgvector, a builder and management credentials; register and
 probe the provider, bind a collection, build its index and enroll it as shown
-in the [Server Lens guide](https://github.com/iokaio/munarium/blob/3518883efcede1edb07bdf4dbf94db9618cfad03/server/docs/guides/lens.md).
+in the [Server Lens guide](https://github.com/iokaio/munarium/blob/1a367596977d1bc71dabbc4a9f5d716da84479d7/server/docs/guides/lens.md).
 Use a service bearer and TLS outside an isolated evaluation.
 
 For the CPU image, configure this Server `ProviderConfig` and collection binding:
@@ -108,23 +113,21 @@ Omit `embedding.query_instruction`, `embedding.passage_instruction` and
 places. Match the names actually advertised by `/v1/models`: CUDA auto mode
 uses INT8 when no usable GPU is present. Changing embedding identity or
 precision requires a new semantic index. See the
-[Server inference-endpoints guide](https://github.com/iokaio/munarium/blob/3518883efcede1edb07bdf4dbf94db9618cfad03/server/docs/guides/inference-endpoints.md)
+[Server inference-endpoints guide](https://github.com/iokaio/munarium/blob/1a367596977d1bc71dabbc4a9f5d716da84479d7/server/docs/guides/inference-endpoints.md)
 for provider application, authentication, placement and enrollment.
 
 ## Quick start
 
-For a local-only development service, run the CPU image:
+For a local-only development service, run the CPU image with plain HTTP.
 
 ```sh
-docker run --rm -p 127.0.0.1:8787:8787 -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 docker.io/iokaio/munarium-lens:1.5.3
+docker run --rm -p 127.0.0.1:8787:8787 -e LENS_HOST=0.0.0.0 -e LENS_TLS=disabled -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 docker.io/iokaio/munarium-lens:1.6.0
 ```
 
-The Linux amd64 `1.5.3-cuda` variant includes FP16 and INT8 models; add `--gpus all` to
+The Linux amd64 `1.6.0-cuda` variant includes FP16 and INT8 models; add `--gpus all` to
 use FP16 on a usable GPU, or omit it for CPU INT8. The unauthenticated override
 above is for local development. For service access, use a service bearer and
-TLS as described in the [serving guide](docs/operations/serving.md). From
-1.6.0 the image needs a certificate and key, or `LENS_TLS=disabled`, to start;
-see [HTTPS from 1.6.0](docs/ai/docker.md#https-from-160). Containers
+TLS as described in the [serving guide](docs/operations/serving.md). Containers
 need `LENS_HOST=0.0.0.0` to accept forwarded connections; the host port can
 remain restricted to loopback.
 

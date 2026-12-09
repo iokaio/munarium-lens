@@ -94,7 +94,8 @@ nothing else. Server's outbound rule is separate: it needs
 
 ## Model-backed serving
 
-1. Obtain the approved image by digest. Both stages load
+1. Obtain the approved image by digest. The [release guide](../guides/release.md)
+   lists the published 1.6.0 digests and verification commands. Both stages load
    the baked-in models and verify their pinned manifests at startup. An operator
    may instead mount a verified directory per stage with `LENS_*_ARTIFACTS`
    and `LENS_*_MANIFEST_SHA256`.
@@ -106,8 +107,9 @@ nothing else. Server's outbound rule is separate: it needs
    exact served identity and successful synthetic profile probe before adding
    the worker to routing. `GET /readyz` returns HTTP 200 only when every
    configured stage passed its startup probe, and lists each ready stage's
-   model, backend, dimensions, manifest digest and limits. Check Server's actual enrollment probe from the
-   authenticated deployment before sending collection data.
+   model, backend, dimensions, manifest digest and limits. In 1.6.0 the response
+   also reports the running Lens version. Check Server's enrollment probe
+   from the authenticated deployment before sending collection data.
 4. On bad manifest or missing file, check the configured mount and recorded
    expected digest. Correct the import or mount and restart with the same
    approved identity. On load or probe failure, compare runtime/device and

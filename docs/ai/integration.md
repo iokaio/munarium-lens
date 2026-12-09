@@ -1,11 +1,8 @@
 # Integration with the other Munarium products
 
-Facts about Server and Matrix on this page come from their repositories as
-read on 7 December 2026: [iokaio/munarium](https://github.com/iokaio/munarium)
-at tag `v1.5.3` (`3518883`), and
-[iokaio/munarium-matrix](https://github.com/iokaio/munarium-matrix) at tag
-`matrix-clients-v1.5.3` (`a4ed512`). Those repositories are authoritative for
-their own behaviour and may have changed since.
+Server and Matrix details refer to the revisions used for their 1.6.0
+images, [iokaio/munarium at `v1.6.0`](https://github.com/iokaio/munarium/tree/1a367596977d1bc71dabbc4a9f5d716da84479d7)
+and [iokaio/munarium-matrix at `6c1a506859f5e3fb2a67d5980fef319e44c227fd`](https://github.com/iokaio/munarium-matrix/tree/6c1a506859f5e3fb2a67d5980fef319e44c227fd).
 
 ## Munarium Server
 
@@ -39,22 +36,26 @@ trusts the CA through `MUNARIUM_CA_BUNDLE_FILE`; a Lens that sets
 [serving guide](../operations/serving.md#tls)). Inference is off by
 default in Server (`MUNARIUM_INFERENCE=disabled`), and each collection is bound
 and enrolled separately after a probe. The procedure is in the Server guides
-[Semantic search with Munarium Lens](https://github.com/iokaio/munarium/blob/3518883efcede1edb07bdf4dbf94db9618cfad03/server/docs/guides/lens.md)
+[Semantic search with Munarium Lens](https://github.com/iokaio/munarium/blob/1a367596977d1bc71dabbc4a9f5d716da84479d7/server/docs/guides/lens.md)
 and
-[inference endpoints](https://github.com/iokaio/munarium/blob/3518883efcede1edb07bdf4dbf94db9618cfad03/server/docs/guides/inference-endpoints.md).
+[inference endpoints](https://github.com/iokaio/munarium/blob/1a367596977d1bc71dabbc4a9f5d716da84479d7/server/docs/guides/inference-endpoints.md).
 Take field names from those guides and from the example in the root README,
 not from this page.
 
 ### Version compatibility
 
-Server 1.5.3 was published on 7 December 2026 as `iokaio/munarium:1.5.3`,
-image index digest
-`sha256:35a04f7f35f78ff7748fa13a04b6fe1821d56911f7fef92d307b15f592f97beb`.
+The [Server 1.6.0 release run](https://github.com/iokaio/munarium/actions/runs/48247908252)
+published `docker.io/iokaio/munarium` with tags `1.6.0`, `1.6` and `latest` at
+`sha256:bf502a33eef289dc4bb8e53ceee0d748f25891d13c868a3afd60ad87f1565e36`.
 
 | Lens | Server | Embeddings | Reranking |
 |---|---|---|---|
-| 1.5.2 or 1.5.3 | 1.5.1 | Not supported: Server 1.5.1 accepts only 1,024-dimensional semantic indexes | Supported |
-| 1.5.2 or 1.5.3 | 1.5.2 or later | Supported at 768 dimensions | Supported |
+| 1.5.2, 1.5.3 or 1.6.0 | 1.5.1 | Not supported: Server 1.5.1 accepts only 1,024-dimensional semantic indexes | Supported |
+| 1.5.2, 1.5.3 or 1.6.0 | 1.5.2 or later | Supported at 768 dimensions | Supported |
+
+Server 1.6.0 shows the running Lens version in its live inference check when
+Lens 1.6.0 returns it from `/readyz`. For transport settings in a staged
+upgrade, see the [1.6 upgrade guide](../operations/upgrade-1.6.md).
 
 Source: root `README.md`,
 [Using Lens with Munarium Server](../../README.md#using-lens-with-munarium-server),
@@ -80,11 +81,11 @@ To start both products for a local evaluation, see
 Lens and Matrix do not call each other. Matrix is the structured-evidence
 service: it registers data sources, runs verified query contracts and seals
 typed evidence into Server. Its
-[README](https://github.com/iokaio/munarium-matrix/blob/a4ed51261e9fda6245c63afc926c819c59aefb8f/README.md)
-states that it never talks to a model provider. Both products integrate only
-with Server. Matrix 1.5.3 was published on 7 December 2026 as
-`iokaio/munarium-matrix:1.5.3`, image index digest
-`sha256:87f90cd6e427bc3fa136209ec796925295df48925a57d2cae09c27d7bdb93c2a`.
+[README](https://github.com/iokaio/munarium-matrix/blob/6c1a506859f5e3fb2a67d5980fef319e44c227fd/README.md)
+states that it never talks to a model provider. Both products integrate with
+Server. The [Matrix 1.6.0 release run](https://github.com/iokaio/munarium-matrix/actions/runs/48246083128)
+published `docker.io/iokaio/munarium-matrix` with tags `1.6.0`, `1.6` and `latest` at
+`sha256:6f059876fd1a4a0a3d37315babd754dc022d693e9a45c1d5fa74275360090907`.
 
 ## Client libraries
 
@@ -93,26 +94,32 @@ Lens has no client library and publishes no package: the crate sets
 requests in [HTTP API](api.md). The only install step is pulling the image:
 
 ```sh
-docker pull docker.io/iokaio/munarium-lens:1.5.3
+docker pull docker.io/iokaio/munarium-lens:1.6.0
 ```
 
 Applications that want governed search use a Munarium Server client library.
-Version 1.5.3 of these packages targets Server 1.5.3; they talk to Server, not
-to Lens.
+Release 1.6.0 is available from PyPI, crates.io and NuGet.
 
 | Language | Package | Install |
 |---|---|---|
-| Python | `munarium-client` on PyPI | `pip install munarium-client==1.5.3` |
-| Rust | `munarium-client` on crates.io | `cargo add munarium-client@1.5.3` |
-| .NET | `Ioka.Munarium.Client` on NuGet | `dotnet add package Ioka.Munarium.Client --version 1.5.3` |
-| Java | `io.ioka.munarium:munarium-client` on Maven Central | Add the coordinate with version `1.5.3` |
+| Python | `munarium-client` on PyPI | `pip install munarium-client==1.6.0` |
+| Rust | `munarium-client` on crates.io | `cargo add munarium-client@1.6.0` |
+| .NET | `Ioka.Munarium.Client` on NuGet | `dotnet add package Ioka.Munarium.Client --version 1.6.0` |
 
-The package names come from the Server repository's
-[clients/README.md](https://github.com/iokaio/munarium/blob/3518883efcede1edb07bdf4dbf94db9618cfad03/clients/README.md),
-which is authoritative and at that commit names 1.5.3 as prepared. PyPI,
-crates.io, NuGet and Maven Central each listed version 1.5.3 on 7 December
-2026. The install commands are the standard ones for each registry and were
-not run for this page.
+The Server [client publish run](https://github.com/iokaio/munarium-clients-publish/actions/runs/48253105238)
+used `clients-v1.6.0` at [iokaio/munarium revision `958c8df`](https://github.com/iokaio/munarium/tree/958c8df42f5b599f53d9d729ab720c43bbe0c209).
+The [Server crates run](https://github.com/iokaio/munarium-clients-publish/actions/runs/48252686857)
+used `server-crates-v1.6.0` at the same revision for `munarium-proto` and
+`munarium-api-types`. Maven Central publication of
+`io.ioka.munarium:munarium-client` 1.6.0 awaits maintainer approval in the
+Central Portal as of 9 December 2026 UTC.
+
+The [Matrix client publish run](https://github.com/iokaio/munarium-clients-publish/actions/runs/48248921986)
+used `matrix-clients-v1.6.0` at the Matrix image revision above. Version 1.6.0
+is available as `munarium-matrix` on PyPI and `Ioka.Munarium.Matrix.Client`
+on NuGet. Maven Central publication of
+`io.ioka.munarium:munarium-matrix-client` 1.6.0 also awaits maintainer approval
+in the Central Portal as of 9 December 2026 UTC.
 
 ## Independent endpoints
 

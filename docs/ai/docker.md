@@ -3,7 +3,7 @@
 Sources: `Dockerfile`, `Dockerfile.cuda`, `src/config.rs`, `src/lib.rs`, `src/tls.rs`,
 [DOCKERHUB.md](../../DOCKERHUB.md), the root `README.md`,
 [serving guide](../operations/serving.md), and the public Docker Hub tag list
-read on 7 December 2026.
+queried on 9 December 2026 UTC.
 
 ## Images and tags
 
@@ -12,20 +12,21 @@ registry copy.
 
 | Tag | Variant | Platforms | Models inside |
 |---|---|---|---|
-| `1.5.3`, `1.5`, `latest` | CPU | linux/amd64, linux/arm64 | INT8 embedding and reranker |
-| `1.5.3-cuda`, `1.5-cuda`, `latest-cuda` | CUDA | linux/amd64 | FP16 and INT8 embedding and reranker |
+| `1.6.0`, `1.6`, `latest` | CPU | linux/amd64, linux/arm64 | INT8 embedding and reranker |
+| `1.6.0-cuda`, `1.6-cuda`, `latest-cuda` | CUDA | linux/amd64 | FP16 and INT8 embedding and reranker |
+| `1.5.3`, `1.5` | Earlier CPU release | linux/amd64, linux/arm64 | INT8 embedding and reranker |
+| `1.5.3-cuda`, `1.5-cuda` | Earlier CUDA release | linux/amd64 | FP16 and INT8 embedding and reranker |
 | `1.5.2` | Earlier CPU release | linux/amd64, linux/arm64 | INT8 embedding and reranker |
 | `1.5.2-cuda` | Earlier CUDA release | linux/amd64 | FP16 and INT8 embedding and reranker |
 | `1.5.1` | Earlier CPU release | linux/amd64, linux/arm64 | None baked in |
 | `1.5.1-cuda` | Earlier CUDA release | linux/amd64 | None baked in |
 
-Pin `1.5.3` or its digest in generated code, not `latest`. The 1.5.3 image
-index digests are:
+Pin the 1.6.0 version tag or the published digest for the variant you deploy.
 
-| Tag | Image index digest |
+| Tag | Published digest |
 |---|---|
-| `1.5.3` | `sha256:b12cdc96cc9b84c29cc1fcf6a4b38b3b12295ad75037023484250e232a2382be` |
-| `1.5.3-cuda` | `sha256:bc8a8de808fe0ec2eedff73e7b2619e50d518b95173ca0e55f7232d532a8554f` |
+| `1.6.0` | `sha256:05e14e421fd445adda773f3610aad97b27322aa4e2c34d5b49489f90eabd7990` |
+| `1.6.0-cuda` | `sha256:8776a2b0cc6099ec470937032026ac047864266dfef4e98f182a79987d3f72c5` |
 
 To verify the signature and the SBOM and release-evidence attestations,
 follow [Verify an image](../guides/release.md#verify-an-image).
@@ -38,53 +39,14 @@ follow [Verify an image](../guides/release.md#verify-an-image).
 - Listens on `127.0.0.1:8787` **inside the container** unless `LENS_HOST` is set. A container that must accept traffic from other containers or a published port needs `LENS_HOST=0.0.0.0`.
 - With a non-loopback `LENS_HOST`, startup fails unless `LENS_SERVICE_BEARER_FILE` is set or `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1` is set.
 - From 1.6.0, serves HTTPS and does not start without `LENS_TLS_CERT_FILE` and `LENS_TLS_KEY_FILE`, unless `LENS_TLS=disabled` is set. The 1.5.3 image serves plain HTTP and ignores these settings. See [HTTPS from 1.6.0](#https-from-160).
-- Needs no outbound network access. From 1.6.0 it needs the certificate and key mounted; 1.5.3 needs no volume.
+- Needs no outbound network access. Mount the certificate and key when TLS is enabled.
 - Logs to standard error, without request content.
-
-## Minimal compose example with authentication
-
-Create the bearer first: 32 random bytes as 64 lowercase hexadecimal
-characters. The file must be readable by user 65532 inside the container.
-
-```sh
-openssl rand -hex 32 > lens-bearer.txt
-```
-
-```yaml
-services:
-  lens:
-    image: docker.io/iokaio/munarium-lens:1.5.3
-    environment:
-      LENS_HOST: "0.0.0.0"
-      LENS_SERVICE_BEARER_FILE: /run/secrets/lens_bearer
-    secrets:
-      - lens_bearer
-    # Publish to the host's loopback only. Omit `ports` when only other
-    # services on the compose network call Lens at http://lens:8787.
-    ports:
-      - "127.0.0.1:8787:8787"
-
-secrets:
-  lens_bearer:
-    file: ./lens-bearer.txt
-```
-
-Callers send `Authorization: Bearer <the 64 characters>` to `/readyz`,
-`/v1/models`, `/v1/embeddings` and `/v1/rerank`. `/healthz` needs no bearer.
-
-For an isolated local experiment without a bearer, replace the two bearer
-settings with `LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK: "1"`. Do not expose
-that configuration to an untrusted network.
-
-The 1.5.3 image speaks plain HTTP only. When its traffic leaves a private
-network, terminate TLS in front of it.
 
 ## HTTPS from 1.6.0
 
-From Lens 1.6.0 the image serves HTTPS by default, and an image started with
-the 1.5.3 settings above stops at startup with an error that names
-`LENS_TLS_CERT_FILE` and the `LENS_TLS=disabled` opt-out. Add the certificate
-settings in the same change that moves the tag to 1.6.0.
+Lens 1.6.0 requires a certificate and key by default. When upgrading from
+1.5.3, configure transport in the same change as the image tag. See the
+[upgrade guide](../operations/upgrade-1.6.md).
 
 Get a certificate whose names include the host name callers use (`lens` on a
 Compose network, `localhost` on the host), with its key and the CA that signed
@@ -100,6 +62,13 @@ User 65532 inside the container must be able to read both files. On a Linux
 host, `sudo chown 65532:65532 tls/lens.key` keeps the key private to that user;
 Docker Desktop bind mounts are readable as they are. Never commit `tls/`.
 
+Generate a service bearer for the Compose example and make its file readable
+by user 65532 in the container.
+
+```sh
+openssl rand -hex 32 > lens-bearer.txt
+```
+
 ```yaml
 services:
   lens:
@@ -113,6 +82,7 @@ services:
       - lens_bearer
       - lens_cert
       - lens_key
+    # Omit ports when only services on the Compose network call Lens.
     ports:
       - "127.0.0.1:8787:8787"
 
@@ -127,7 +97,12 @@ secrets:
 
 Callers trust `tls/ca.crt` and use `https://lens:8787` on the Compose network,
 or `https://localhost:8787` from the host. The port does not answer plain
-HTTP. Server takes the CA in `MUNARIUM_CA_BUNDLE_FILE`.
+HTTP. Server takes the CA in `MUNARIUM_CA_BUNDLE_FILE`. Send the bearer in the
+`Authorization` header on `/readyz` and the `/v1` routes. `/healthz` is public.
+
+For an isolated local experiment without a bearer, remove the bearer setting
+and secret from the example and set
+`LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK: "1"`.
 
 To keep plain HTTP on 1.6.0, for example behind a load balancer that
 terminates TLS on a trusted network, set `LENS_TLS: "disabled"` and no
@@ -137,18 +112,18 @@ are in the [serving guide](../operations/serving.md#tls).
 
 ## Running Lens beside Munarium Server
 
-Lens 1.5.3 embeddings need Server 1.5.2 or later; the reranker also works with
+Lens 1.6.0 embeddings need Server 1.5.2 or later; the reranker also works with
 Server 1.5.1 (see [Integration](integration.md#version-compatibility)). The
 root README's section
 [Using Lens with Munarium Server](../../README.md#using-lens-with-munarium-server)
 has a two-container evaluation: it creates a private Docker network, starts
-`docker.io/iokaio/munarium-lens:1.5.3` on it with the name `lens`, and starts
-`iokaio/munarium:1.5.3` with `MUNARIUM_INFERENCE=enabled`. Copy the commands
+`docker.io/iokaio/munarium-lens:1.6.0` on it with the name `lens`, and starts
+`docker.io/iokaio/munarium:1.6.0` with `MUNARIUM_INFERENCE=enabled`. Copy the commands
 from that section. Three facts matter when adapting them:
 
-- Server reaches Lens 1.5.3 at `http://lens:8787/v1`, the container name on the shared network. Lens needs no published port for this. From 1.6.0 the address is `https://lens:8787/v1`, the certificate must name `lens`, and Server must trust its CA.
+- The evaluation explicitly uses plain HTTP at `http://lens:8787/v1`. With TLS enabled, use `https://lens:8787/v1`, a certificate that names `lens` and a CA trusted by Server. Lens needs no published port on the shared network.
 - The walkthrough runs Lens without a bearer and Server with a memory store and a public evaluation token. It is for an isolated evaluation and does not create a semantic index.
-- Semantic indexing needs PostgreSQL with pgvector and the registration, binding and enrollment steps in the [Server Lens guide](https://github.com/iokaio/munarium/blob/3518883efcede1edb07bdf4dbf94db9618cfad03/server/docs/guides/lens.md). Outside an isolated evaluation, use a service bearer and private TLS.
+- Semantic indexing needs PostgreSQL with pgvector and the registration, binding and enrollment steps in the [Server Lens guide](https://github.com/iokaio/munarium/blob/1a367596977d1bc71dabbc4a9f5d716da84479d7/server/docs/guides/lens.md). Outside an isolated evaluation, use a service bearer and private TLS.
 
 ## Health and readiness
 
@@ -181,7 +156,7 @@ verbatim in requests. On the CPU image they are `gte-modernbert-base-int8` and
 
 ## CUDA image
 
-Use the `1.5.3-cuda` tag and give the container a GPU, for example
+Use the `1.6.0-cuda` tag and give the container a GPU, for example
 `docker run --gpus all` or a compose device reservation. With the default
 `LENS_DEVICE=auto`, Lens uses CUDA and the FP16 models when the CUDA provider
 and a startup probe succeed, and otherwise CPU and INT8. The served model names
@@ -212,8 +187,9 @@ override the backends. The reference backend is not a retrieval model.
 ```sh
 docker run --rm -p 127.0.0.1:8787:8787 \
   -e LENS_HOST=0.0.0.0 -e LENS_ALLOW_UNAUTHENTICATED_NON_LOOPBACK=1 \
+  -e LENS_TLS=disabled \
   -e LENS_EMBEDDING_BACKEND=reference -e LENS_RERANKING_BACKEND=reference \
-  docker.io/iokaio/munarium-lens:1.5.3
+  docker.io/iokaio/munarium-lens:1.6.0
 ```
 
 Its served names are `lens-reference/embedding-v1-1024d` (the dimension follows

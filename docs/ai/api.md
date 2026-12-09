@@ -29,7 +29,7 @@ returns 401 `service_auth_required` with `WWW-Authenticate: Bearer`.
 
 ## Discovery
 
-`GET /v1/models` on the 1.5.3 CPU image returns:
+Example `GET /v1/models` response for the 1.6.0 CPU image.
 
 ```json
 {"object":"list","data":[
@@ -77,7 +77,7 @@ curl -s --cacert ca.crt -H "Content-Type: application/json" \
   https://localhost:8787/v1/rerank
 ```
 
-Response from the 1.5.3 CPU image:
+Example response, captured on the 1.5.3 CPU image. The response shape still applies in 1.6.0.
 
 ```json
 {"model":"gte-reranker-modernbert-base-int8",
