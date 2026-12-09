@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.6.0 — 2026-12-08
+
+Upgrade with the [1.6 upgrade guide](docs/operations/upgrade-1.6.md).
 
 - **Breaking deployment change: HTTPS by default.** The listener serves TLS
   1.2 and 1.3 (rustls with the ring provider, ALPN `http/1.1`) from the PEM
