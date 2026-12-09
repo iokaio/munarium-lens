@@ -37,7 +37,7 @@ Matrix and Lens, on either transport path, follow the
 
 ## Roll back
 
-Lens keeps no state between versions. To roll back, redeploy the 1.5.3 image
+Lens has no database or migrations, so 1.6 stores nothing a rollback must undo. To roll back, redeploy the 1.5.3 image
 with its previous configuration, and point Server's inference endpoints back
 at the plain HTTP address if you changed them. See
 [scaling, draining and rolling back](scaling.md).
