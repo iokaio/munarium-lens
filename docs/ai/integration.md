@@ -98,28 +98,23 @@ docker pull docker.io/iokaio/munarium-lens:1.6.0
 ```
 
 Applications that want governed search use a Munarium Server client library.
-Release 1.6.0 is available from PyPI, crates.io and NuGet.
+Use version 1.6.0 with the package name or coordinate for your registry.
 
-| Language | Package | Install |
+| Registry | Server client | Matrix client |
 |---|---|---|
-| Python | `munarium-client` on PyPI | `pip install munarium-client==1.6.0` |
-| Rust | `munarium-client` on crates.io | `cargo add munarium-client@1.6.0` |
-| .NET | `Ioka.Munarium.Client` on NuGet | `dotnet add package Ioka.Munarium.Client --version 1.6.0` |
+| PyPI | `munarium-client` | `munarium-matrix` |
+| crates.io | `munarium-client` | — |
+| NuGet | `Ioka.Munarium.Client` | `Ioka.Munarium.Matrix.Client` |
+| Maven Central | `io.ioka.munarium:munarium-client` | `io.ioka.munarium:munarium-matrix-client` |
 
 The Server [client publish run](https://github.com/iokaio/munarium-clients-publish/actions/runs/48253105238)
 used `clients-v1.6.0` at [iokaio/munarium revision `958c8df`](https://github.com/iokaio/munarium/tree/958c8df42f5b599f53d9d729ab720c43bbe0c209).
 The [Server crates run](https://github.com/iokaio/munarium-clients-publish/actions/runs/48252686857)
 used `server-crates-v1.6.0` at the same revision for `munarium-proto` and
-`munarium-api-types`. Maven Central publication of
-`io.ioka.munarium:munarium-client` 1.6.0 awaits maintainer approval in the
-Central Portal as of 9 December 2026 UTC.
+`munarium-api-types`.
 
 The [Matrix client publish run](https://github.com/iokaio/munarium-clients-publish/actions/runs/48248921986)
-used `matrix-clients-v1.6.0` at the Matrix image revision above. Version 1.6.0
-is available as `munarium-matrix` on PyPI and `Ioka.Munarium.Matrix.Client`
-on NuGet. Maven Central publication of
-`io.ioka.munarium:munarium-matrix-client` 1.6.0 also awaits maintainer approval
-in the Central Portal as of 9 December 2026 UTC.
+used `matrix-clients-v1.6.0` at the Matrix image revision above.
 
 ## Independent endpoints
 
