@@ -44,6 +44,7 @@ Runbooks for running Lens as a service. [Section index](operations/README.md)
 
 - [Serving and diagnosis](operations/serving.md): service bearer, model-backed startup, readiness checks and failure diagnosis
 - [Scale, drain and roll back](operations/scaling.md): the procedure to qualify for adding, draining and restoring workers
+- [Upgrade from 1.5 to 1.6](operations/upgrade-1.6.md): HTTPS by default, the plaintext opt-out, readiness version and rollback
 
 ## Security
 
