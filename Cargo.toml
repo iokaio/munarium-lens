@@ -10,7 +10,7 @@ publish = false
 
 [dependencies]
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 subtle = { version = "=2.6.1", default-features = false }
 tokio = { version = "=1.53.3", features = ["macros", "net", "rt", "signal", "sync", "time"] }
 # The TLS listener: rustls with the ring provider only, never aws-lc-rs or OpenSSL.
