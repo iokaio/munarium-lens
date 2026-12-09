@@ -3,7 +3,23 @@
 
 Lens releases are Docker Hub images for Linux amd64 and arm64 (CPU), and Linux amd64 (`-cuda`). The CPU image includes verified INT8 models; the CUDA image includes INT8 and FP16. Lens makes no serving-time downloads. Production qualification remains a separate maintainer decision. The crate is not published.
 
-Version 1.5.3 is the current release. Its CPU and CUDA images are signed and carry SBOM and release-evidence attestations. Versions 1.5.1 and 1.5.2, including their CUDA variants, are on Docker Hub with signatures but without those attestations. Their GitHub release drafts were deleted and their Git tags remain. Earlier GHCR copies remain private; the maintainer will delete them.
+Version 1.6.0 is the current release. The [v1.6.0 tag](https://github.com/iokaio/munarium-lens/tree/v1.6.0)
+points to `1f9e7fc2ba6c85313fc9d8b5930f02717770b468`. The [release run](https://github.com/iokaio/munarium-lens/actions/runs/48241278838/attempts/4)
+published these Docker Hub images on 9 December 2026 UTC.
+
+| Variant | Tags | Published digest |
+|---|---|---|
+| CPU | `1.6.0`, `1.6`, `latest` | `sha256:05e14e421fd445adda773f3610aad97b27322aa4e2c34d5b49489f90eabd7990` |
+| CUDA | `1.6.0-cuda`, `1.6-cuda`, `latest-cuda` | `sha256:8776a2b0cc6099ec470937032026ac047864266dfef4e98f182a79987d3f72c5` |
+
+The [publish job](https://github.com/iokaio/munarium-lens/actions/runs/48241278838/job/148133139074)
+signed both images and attached CycloneDX SBOM and release-evidence
+attestations. The pulled-image jobs verified the signature and both
+attestations, then smoke-tested [CPU amd64](https://github.com/iokaio/munarium-lens/actions/runs/48241278838/job/148135506539),
+[CPU arm64](https://github.com/iokaio/munarium-lens/actions/runs/48241278838/job/148135506593)
+and [CUDA amd64 without a GPU](https://github.com/iokaio/munarium-lens/actions/runs/48241278838/job/148135506604).
+
+Version 1.5.3 also carries both attestations. Versions 1.5.1 and 1.5.2, including their CUDA variants, are on Docker Hub with signatures but without those attestations. Their GitHub release drafts were deleted and their Git tags remain. Earlier GHCR copies remain private; the maintainer will delete them.
 
 The Docker Hub short description is: **Self-hosted semantic retrieval and reranking for Munarium Server.** The full repository README is [DOCKERHUB.md](../../DOCKERHUB.md).
 

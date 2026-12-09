@@ -5,7 +5,8 @@
 
 Lens 1.6 serves HTTPS by default. A 1.5 deployment that only changes the
 image tag stops at startup with an error that names the missing setting.
-Choose one path before changing the tag:
+Choose one path before changing the tag. Verify the target 1.6.0 image by
+digest using the [release guide](../guides/release.md#verify-an-image).
 
 - **HTTPS (recommended).** Mount a PEM certificate chain (leaf first) and its
   private key, readable by user 65532, and set `LENS_TLS_CERT_FILE` and
@@ -33,7 +34,7 @@ can show which Lens it reaches. A 1.5 Lens omits it, and Server shows
 
 Lens can move first in a staged upgrade. For the full order across Server,
 Matrix and Lens, on either transport path, follow the
-[combined upgrade guide](https://github.com/iokaio/munarium/blob/b260682b611353ccad70cdd9b118043128500752/server/docs/guides/server-1.6.md).
+[combined upgrade guide](https://github.com/iokaio/munarium/blob/1a367596977d1bc71dabbc4a9f5d716da84479d7/server/docs/guides/server-1.6.md).
 
 ## Roll back
 
