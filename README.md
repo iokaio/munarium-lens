@@ -1,5 +1,11 @@
 # Munarium Lens
 
+> [!IMPORTANT]
+> **Lens development has moved to [iokaio/munarium](https://github.com/iokaio/munarium).**
+> Find the current source and documentation in [`lens/`](https://github.com/iokaio/munarium/tree/main/lens).
+> Open new [issues](https://github.com/iokaio/munarium/issues) and [pull requests](https://github.com/iokaio/munarium/pulls) there.
+> This repository still hosts the Lens image release workflow.
+
 Munarium Lens is the optional self-hosted embedding and reranking endpoint for
 [Munarium Server](https://github.com/iokaio/munarium). The default build includes
 the gte ModernBERT pair through ONNX Runtime and the
@@ -148,5 +154,5 @@ release reviewers. AI agents should start at the [AI-readable docs](docs/ai/READ
 also listed in [llms.txt](llms.txt).
 
 [Documentation index](docs/README.md) · [Design plan](docs/design/design-plan.md) · [Design index](docs/design/README.md) ·
-[Operations](docs/operations/README.md) · [Contributing](CONTRIBUTING.md) ·
+[Operations](docs/operations/README.md) · [Contributing](https://github.com/iokaio/munarium/blob/main/lens/CONTRIBUTING.md) ·
 [Security](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
